@@ -4,6 +4,7 @@ from collections.abc import Callable
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from shutil import copy2, copytree
+from tempfile import mkstemp
 
 import pygit2 as pg
 from result import Err, Ok, Result
@@ -196,11 +197,12 @@ def copy_ignored_files(source: Path, target: Path, exclude: list[str]) -> Result
                 continue
 
             if src.is_dir():
-                copytree(src, dst, symlinks=True, dirs_exist_ok=True, ignore=_skip_existing(src, dst) if dst.exists() else None)
+                ignore = _skip_existing(src, dst) if dst.exists() else None
+                copytree(src, dst, symlinks=True, dirs_exist_ok=True, ignore=ignore, copy_function=_copy_whole)
 
             elif src.is_file() and src.name != ".git":
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                copy2(src, dst)
+                _copy_whole(src, dst)
 
             else:
                 log.debug("Neither a dir, nor a file, that should be copied; file=%s", src)
@@ -213,6 +215,19 @@ def copy_ignored_files(source: Path, target: Path, exclude: list[str]) -> Result
         return Err(CopyErr(str(os_err)))
 
     return Ok(None)
+
+
+def _copy_whole(source: str | Path, target: str | Path) -> None:
+    """
+    copy2 that never leaves a partial file at target, which a later run would take as copied.
+    """
+    handle, partial = mkstemp(prefix=".git-wt-", dir=os.path.dirname(target))
+    os.close(handle)
+    try:
+        copy2(source, partial)
+        os.replace(partial, target)
+    finally:
+        Path(partial).unlink(missing_ok=True)
 
 
 def _skip_existing(source: Path, target: Path) -> Callable[[str, list[str]], list[str]]:

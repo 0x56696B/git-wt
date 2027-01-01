@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from shutil import copy2
 
 import pygit2 as pg
 import pytest
@@ -7,7 +8,7 @@ from click.testing import CliRunner
 from result import Err, Ok
 
 from src.cmds.add.args_add import AddArgs
-from src.cmds.add.cmd_add import add_worktree
+from src.cmds.add.cmd_add import add_worktree, copy_ignored_files
 from src.cmds.clone.args_clone import CloneArgs
 from src.cmds.clone.cmd_clone import clone_repository
 from src.cmds.config.args_config import ConfigArgs
@@ -171,6 +172,26 @@ class TestAddWorktreeCopy:
         result = CliRunner().invoke(cli, ["add", "feat-x", "main"])
 
         assert result.exit_code == ExitCode.ERR_WORKSPACE
+
+    @pytest.mark.parametrize("name", ["local.cfg", "data"])  # a file entry, and a file inside a folder entry
+    def test_rerun_completes_a_copy_that_failed_part_way(
+        self, bare_with_ignored_files: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        def disk_full(source, target):
+            if Path(source).name != name:
+                return copy2(source, target)
+            Path(target).write_text("d")
+            raise OSError(28, "No space left on device")
+
+        with monkeypatch.context() as patch:
+            patch.setattr("src.cmds.add.cmd_add.copy2", disk_full)
+            assert isinstance(add_worktree(AddArgs("feat-x", "main")), Err)
+
+        main, worktree = bare_with_ignored_files / "main", bare_with_ignored_files / "feat-x"
+        assert isinstance(copy_ignored_files(main, worktree, []), Ok)
+        assert (worktree / "local.cfg").read_text() == "local\n"
+        assert (worktree / "cache" / "deep" / "data").read_text() == "data\n"
+        assert not list(worktree.rglob(".git-wt-*"))
 
     def test_local_branch_without_worktree_is_named(self, bare_with_ignored_files: Path) -> None:
         git(bare_with_ignored_files, "branch", "feat-x", "main")
