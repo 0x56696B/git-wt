@@ -7,8 +7,6 @@ from result import Err, Ok, Result
 
 from .cmds.add.args_add import AddArgs
 from .cmds.add.cmd_add import add_worktree
-from .cmds.clone.args_clone import CloneArgs
-from .cmds.clone.cmd_clone import clone_repository
 from .cmds.config.args_config import ConfigArgs
 from .cmds.config.cmd_config import configure
 from .cmds.destroy.args_destroy import DestroyArgs
@@ -24,20 +22,17 @@ from .cmds.workspace.cmd_init import run_init
 from .cmds.workspace.cmd_review import run_review
 from .cmds.workspace.cmd_task import run_task
 from .cmds.workspace.report import Report
-from .errors.clone_err import CloneErr
 from .errors.config_perm_err import ConfigPermErr
 from .errors.config_read_err import ConfigReadErr
 from .errors.config_write_err import ConfigWriteErr
 from .errors.copy_err import CopyErr
 from .errors.derived_branch_does_not_exist import DeriveBranchDoesNotExist
 from .errors.destroy_err import DestroyErr
-from .errors.directory_not_empty import DirectoryNotEmpty
 from .errors.directory_not_found_err import DirectoryNotFoundErr
 from .errors.fetch_err import FetchErr
 from .errors.local_branch_exists_err import LocalBranchExistsErr
 from .errors.no_fast_forward_merge import NoFastForwardMerge
 from .errors.not_bare_repo_err import NotBareRepoErr
-from .errors.path_cannot_be_file import PathCannotBeFile
 from .errors.remote_branch_not_found_err import RemoteBranchNotFoundErr
 from .errors.unmerged_changes_err import UnmergedChangesErr
 from .errors.workspace_err import WorkspaceErr
@@ -46,7 +41,6 @@ from .errors.worktree_creation_err import WorktreeCreationErr
 from .errors.worktree_not_found_err import WorktreeNotFoundErr
 from .errors.worktree_remove_err import WorktreeRemoveErr
 from .exit_codes import ExitCode
-from .helpers.config_file import ensure_repo_entry
 from .helpers.logger import setup_logging
 
 
@@ -243,78 +237,20 @@ def config(
 
 
 @cli.command()
-@click.argument("REPOSITORY", required=True, type=str)
-@click.argument("DIRECTORY", required=True, type=str)
-def clone(repository: str, directory: str):
+@click.argument("WORDS", metavar="URL... [PATH]", nargs=-1, required=True, type=str)
+def init(words: tuple[str, ...]):
     """
-    Clone a repository as a bare-repo.\n
-    Works as replacement for `git clone <repo> <directory>`.\n
-    Will create the directory, if it doesn't exist.
+    Set up a workspace from repository URLs, or add repositories to it.
+
+    Each URL is cloned as a bare repo into PATH/repos/, and its default branch is linked in PATH/main/.
+    The last word is PATH when it is not a repository URL (scheme://... or host:path). Without PATH the
+    workspace around the current folder is used; outside a workspace a single URL gives ./<repo>.
+    A second run adds only what is missing. `clone` is the same command.
     """
+    _finish_workspace(run_init(InitArgs(words=words, current_working_dir=os.getcwd())))
 
-    log = logging.getLogger(__name__)
 
-    dest = Path(directory)
-    log.debug("Created destination; dest=%s", dest.absolute())
-
-    entry_res = ensure_repo_entry(dest)
-    match entry_res:
-        case Err(ConfigReadErr()):
-            log.error("Failed to read the config file.")
-
-            exit(ExitCode.ERR_CONFIG_READ)
-
-        case Err(ConfigWriteErr()):
-            log.error("Failed to write to the config file.")
-
-            exit(ExitCode.ERR_CONFIG_WRITE)
-
-        case Err(ConfigPermErr()):
-            log.error("Insufficient permissions to access the config file.")
-
-            exit(ExitCode.ERR_CONFIG_PERM)
-
-        case Err(_):
-            log.fatal("Something has gone horribly wrong. Aborting immediately!")
-            exit(ExitCode.ERR_GENERAL)
-
-        case Ok(_):
-            pass
-
-    clone_args = CloneArgs(repository_link=repository, dest=dest)
-
-    clone_res = clone_repository(clone_args)
-
-    log.debug("Repository cloning result; result=%s", clone_res)
-
-    match clone_res:
-        case Err(PathCannotBeFile()):
-            log.error("The provided path cannot be a file.")
-            exit(ExitCode.ERR_PATH_IS_FILE)
-
-        case Err(DirectoryNotEmpty()):
-            log.error("Directory is not empty. Cloning in it may overwrite files")
-            exit(ExitCode.ERR_DIR_NOT_EMPTY)
-
-        case Err(WorktreeCreationErr()):
-            log.error("Repository cloned but failed to create the default worktree.")
-            exit(ExitCode.ERR_WORKTREE)
-
-        case Err(CloneErr(message=message)):
-            log.error("Clone failed: %s", message)
-            exit(ExitCode.ERR_CLONE)
-
-        case Err(_):
-            log.fatal("Something has gone horribly wrong. Aborting immediately!")
-            exit(ExitCode.ERR_GENERAL)
-
-        case Ok(repo):
-            log.info(
-                "Repository cloned successfully; repo_workdir=%s, repo_path=%s",
-                repo.workdir,
-                repo.path,
-            )
-            exit(ExitCode.SUCCESS)
+cli.add_command(init, "clone")
 
 
 @cli.command()
@@ -380,10 +316,10 @@ def destroy(directory: str, force: bool):
 
     \b
     Example:
-        git wt destroy ~/projects/my-project
+        git wt destroy ~/projects/my-project/repos/my-app
 
     \b
-    This is the inverse of `git wt clone`. Use `git wt rm` to remove
+    DIRECTORY is one bare repo, not a workspace. Use `git wt rm` to remove
     individual worktrees instead.
     """
 
@@ -561,19 +497,6 @@ _root_option = click.option(
     default=None,
     help="Workspace root. Default: found from the current folder upward.",
 )
-
-
-@cli.command()
-@click.argument("ROOT", type=click.Path(path_type=Path))
-@click.argument("URLS", nargs=-1, required=True, type=str)
-def init(root: Path, urls: tuple[str, ...]):
-    """
-    Set up a workspace in ROOT, or add repositories to it.
-
-    Each URL is cloned as a bare repo into ROOT/repos/, and its default branch is linked in ROOT/main/.
-    A second run adds only what is missing.
-    """
-    _finish_workspace(run_init(InitArgs(root=root, urls=urls)))
 
 
 @cli.command()

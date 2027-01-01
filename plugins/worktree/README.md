@@ -5,12 +5,13 @@ It asks for the missing arguments, runs `git-wt`, and shows the output. It uses 
 
 | Command | Runs |
 | --- | --- |
-| `/git-wt init [<root> <url>...]` | `git-wt init` |
+| `/git-wt init [<url>... [<path>]]` | `git-wt init` |
 | `/git-wt task [<TYPE> <NUM> <slug> [<repo>...]]` | `git-wt task` |
 | `/git-wt review [<pr-url>]` or `/git-wt review [<repo> <branch>]` | `git-wt review` |
 
 Without a job name, `/git-wt` asks for the job first. `task` and `review` accept `--root <root>`.
-A cancelled or blank answer changes nothing.
+`init` asks for a missing URL list, then for the workspace path; a blank path means the default.
+A cancelled question changes nothing, and so does a blank answer to any other question.
 
 The command is not named `/worktree`: `omp` already uses that name for its built-in `/wt`.
 

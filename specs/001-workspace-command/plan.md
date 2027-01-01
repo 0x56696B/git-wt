@@ -45,7 +45,9 @@ tests/
 
 ## Command Contract
 
-### `git wt init <root> <url>...`
+### `git wt init <url>... [<path>]` and alias `git wt clone <url> [<path>]`
+
+Arguments are URLs first. The last word is the path when it is not a repo URL. Without a path: inside a workspace (walk-up for `repos/` and `main/`) the root is that workspace; outside one, a single URL gives root `<cwd>/<repo>`; two or more URLs refuse with the path syntax. `clone` runs the same command. Repos always go to `<root>/repos/<repo>`.
 
 1. Check the URLs and repo names first. Repo name is the last URL part without `.git`. Two URLs with one name: refuse.
 2. Root must be missing, empty, or an existing workspace (`repos/` and `main/`). Else refuse.

@@ -32,10 +32,15 @@ All links are relative. `<branch-dashed>` is the branch name with each `/` repla
 
 | Job | Shell | OMP |
 |---|---|---|
-| New project, add repo | `git wt init <root> <url>...` | `/git-wt init` |
+| New project, add repo | `git wt init <url>... [<path>]` | `/git-wt init` |
+| New project (alias) | `git wt clone <url> [<path>]` | `/git-wt init` |
 | New task | `git wt task <TYPE> <NUM> <slug> [<repo>...]` | `/git-wt task` |
 | PR review by link | `git wt review <pr-url>` | `/git-wt review` |
 | PR review by branch | `git wt review <repo> <branch>` | `/git-wt review` |
+
+`init` and `clone` are one command: `clone` is an alias of `init` and does the same thing.
+
+`init` arguments are repo URLs first. The last word is the workspace path when it is not a repo URL. With one URL and no path, the workspace root is `<cwd>/<repo>`. With two or more URLs and no path, the command refuses and shows the path syntax.
 
 `task` and `review` find the workspace from the current folder or a parent folder. `--root <root>` overrides this.
 
@@ -43,18 +48,22 @@ All links are relative. `<branch-dashed>` is the branch name with each `/` repla
 
 ### User Story 1 - Set up a project and add repos (Priority: P1)
 
-The user gives a root folder and one or more repo URLs. The command builds the workspace. The same command later adds more repos.
+The user gives one or more repo URLs and, if wanted, a root folder. The command builds the workspace. The same command later adds more repos. `git wt clone` is the same command.
 
 **Why this priority**: Every other job needs a workspace.
 
-**Independent Test**: Run `init` with two local repos in an empty folder. Compare the folders, links and `AGENTS.md` with the layout above.
+**Independent Test**: Run `init` with two local repos and a path. Compare the folders, links and `AGENTS.md` with the layout above. Then run `init` with one URL and no path.
 
 **Acceptance Scenarios**:
 
-1. **Given** no root folder, **When** the user runs `init` with two URLs, **Then** both repos exist in `repos/`, both have a link in `main/`, and the workspace `AGENTS.md` exists.
+1. **Given** no root folder, **When** the user runs `init` with two URLs and a path, **Then** both repos exist in `repos/`, both have a link in `main/`, and the workspace `AGENTS.md` exists.
 2. **Given** a workspace, **When** the user runs `init` with one new URL, **Then** only that repo is added.
 3. **Given** the second of three URLs has no access, **When** the user runs `init`, **Then** the command stops at that repo, keeps the first, and names the repos not done.
 4. **Given** that stopped run, **When** the user fixes access and runs the same line, **Then** only the missing repos are added and the first repo does not change.
+5. **Given** the folder `~/projects` and the URL for `agent-workspace`, **When** the user runs `git wt init <url>` or `git wt clone <url>` with no path, **Then** the workspace root is `~/projects/agent-workspace`, and the repo is at `~/projects/agent-workspace/repos/agent-workspace`.
+6. **Given** `git wt clone <url> <path>` and `git wt init <url> <path>`, **When** both start from the same state, **Then** they give the same result.
+7. **Given** a folder outside any workspace, two URLs and no path, **When** the user runs `init`, **Then** the command refuses before any change and shows the path syntax.
+8. **Given** the folder `~/projects/worktree-test` is a workspace, **When** the user runs `git wt init <url>` from inside it, **Then** the repo is added to `worktree-test/repos/<repo>` and no nested workspace is made.
 
 ### User Story 2 - Start a task (Priority: P1)
 
@@ -135,6 +144,12 @@ The user types `/git-wt` with all, some or none of the details. The command asks
 - **FR-009**: `init` MUST accept a missing root, an empty root, or an existing workspace. It MUST refuse any other non-empty folder.
 - **FR-010**: `init` MUST create the workspace `AGENTS.md` only when it does not exist.
 - **FR-025**: A failed clone MUST report the git error. An empty `repos/<repo>` folder counts as absent, so the same line can run again.
+- **FR-035**: `git wt clone <url> [<path>]` MUST be an alias of `git wt init <url>... [<path>]` and give the same result. The old bare-only `clone` behavior is removed.
+- **FR-036**: Arguments are repo URLs first. The last word is the path when it is not a repo URL. With one URL and no path, the workspace root is `<cwd>/<repo>`, unless the current folder is inside an existing workspace.
+- **FR-040**: With no path, when the current folder or a parent folder has `repos/` and `main/` (the FR-027 walk-up), every URL MUST be added to that nearest workspace, not to a new nested workspace.
+- **FR-037**: Outside a workspace, with two or more URLs and no path, the command MUST refuse before any change and show the path syntax.
+- **FR-038**: Every repo MUST sit in `<root>/repos/<repo>`, never directly in `<root>` or in the current folder. With a default path, `<cwd>/<repo>` is the root and holds `repos/<repo>`, `main/` and `AGENTS.md`.
+- **FR-039**: An explicit path MUST work as the workspace root, as before.
 
 **Task**
 
@@ -145,12 +160,12 @@ The user types `/git-wt` with all, some or none of the details. The command asks
 - **FR-015**: Ignored files of the default worktree (for example `.env`) MUST be present in a new worktree.
 - **FR-026**: A failed copy MUST fail that repo. Verification (FR-006) MUST include the copied files.
 - **FR-027**: `task` and `review` MUST use the nearest folder, from the current one upward, that has both `repos/` and `main/`. Without one they refuse.
-- **FR-016**: Ignored folders (for example `node_modules/`) MUST NOT spill their content into the worktree root. [NEEDS CLARIFICATION: Q1]
+- **FR-016**: Ignored folders (for example `node_modules/`) MUST NOT spill their content into the worktree root.
 
 **Review**
 
 - **FR-017**: A PR link MUST give the repo, PR number, source branch and title. The slug comes from the title.
-- **FR-018**: Without a PR link the folder is `PR-REVIEW-00000-<slug>`, and the slug comes from the branch. [NEEDS CLARIFICATION: Q2]
+- **FR-018**: Without a PR link the folder is `PR-REVIEW-00000-<slug>`, and the slug comes from the branch.
 - **FR-029**: A derived slug is lower case. Each run of other characters than `a-z` and `0-9` becomes one `-`. Leading and trailing `-` are removed. A typed slug MUST already have this form.
 - **FR-030**: The fork refusal applies to PR links only. By repo and branch, a missing branch gives "branch not on origin".
 - **FR-019**: The review `AGENTS.md` MUST say that the review is read-only.
@@ -192,11 +207,11 @@ The user types `/git-wt` with all, some or none of the details. The command asks
 - A PR link needs a signed-in host tool (`gh` for GitHub, `az` for Azure DevOps).
 - The shell commands never ask questions. They fail with a usage message.
 - Fork PRs are out of scope.
-- `git-wt` is installed and on `PATH`. [NEEDS CLARIFICATION: Q3]
-- Changes to the existing commands are limited to: a failed `clone` returns the real git error (FR-025), a failed file copy in `add` is an error (FR-026), and what Q1 decides.
+- `git-wt` is installed and on `PATH`. The dotfiles `git-wt` role installs it.
+- Changes to the existing commands are limited to: a failed `clone` returns the real git error (FR-025), a failed file copy in `add` is an error (FR-026), the `add` ignored-folder and exclude fix (FR-016), and the `clone` alias (FR-035).
 
-## Open Questions
+## Resolved Questions
 
-- **Q1 (FR-016)**: `git wt add` copies the *content* of an ignored folder into the worktree root. `--exclude` does not work, and `add` does not read the configured excludes. **A** (recommended): fix `git wt add` so a folder keeps its name, and repair both exclude paths. **B**: keep the agent rule, which refuses a repo with an ignored folder.
-- **Q2 (FR-018)**: A review by repo and branch has no PR number. **A** (recommended): use `00000`. **B**: the user must give a number.
-- **Q3**: `git-wt` is not installed on the Mac. **A** (recommended): a dotfiles role installs it. **B**: the user installs it by hand.
+- **Q1 (FR-016)**: Fixed. `git wt add` keeps the folder name, and both exclude paths work.
+- **Q2 (FR-018)**: Use `00000` for a review by repo and branch.
+- **Q3**: The dotfiles `git-wt` role installs the CLI.

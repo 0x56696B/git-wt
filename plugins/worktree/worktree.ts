@@ -14,6 +14,8 @@ const JOBS: Record<string, Job> = {
 	"Review a pull request (review)": "review",
 };
 const TASK_TYPES = ["BUG", "STORY", "ISSUE", "POC", "RESEARCH", "CHORE"];
+/** `scheme://…` or `host:path`. Any other last word of `git-wt init` is the workspace path. */
+const REPO_URL = /^([a-z][a-z0-9+.-]*:\/\/.+|[^/:]+:.+)$/i;
 
 const words = (text: string | undefined) => text?.split(/\s+/).filter(Boolean) ?? [];
 
@@ -27,10 +29,14 @@ const ask = async (ui: UI, title: string, placeholder?: string) =>
 /** Completes the arguments of one job. Undefined means a question was cancelled. */
 async function complete(job: Job, given: string[], ui: UI): Promise<string[] | undefined> {
 	if (job === "init") {
-		const root = given[0] ?? (await ask(ui, "Workspace root folder"));
-		if (!root) return;
-		const urls = given.length > 1 ? given.slice(1) : words(await ui.input("Repo URLs (space-separated)"));
-		return urls.length ? [expandHome(root), ...urls] : undefined;
+		const line = given.length ? given : words(await ui.input("Repo URLs (space-separated)"));
+		const last = line.at(-1);
+		if (!last) return;
+		if (line.length > 1 && !REPO_URL.test(last)) return [...line.slice(0, -1), expandHome(last)];
+		const path = await ui.input("Workspace path (blank = default)");
+		// Dismissed cancels; blank passes no path argument at all.
+		if (path === undefined) return;
+		return path.trim() ? [...line, expandHome(path.trim())] : line;
 	}
 	if (job === "task") {
 		const type = given[0] ?? (await ui.select("Task type", TASK_TYPES));

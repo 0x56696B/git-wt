@@ -24,7 +24,7 @@ def workspace(tmp_path: Path, make_origin):
     api = make_origin("api")
     api.push(BRANCH, "pay.txt")
     root = (tmp_path / "ws").resolve()
-    result = run_init(InitArgs(root=root, urls=(api.url,)))
+    result = run_init(InitArgs(words=(api.url, str(root)), current_working_dir=str(tmp_path)))
     assert isinstance(result, Ok) and not result.ok_value.failed
 
     return root, api

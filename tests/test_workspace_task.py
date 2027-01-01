@@ -22,7 +22,7 @@ def workspace(tmp_path: Path, make_origin):
     """A workspace with the repos api, docs and web, and their origins."""
     origins = {name: make_origin(name) for name in ("api", "docs", "web")}
     root = (tmp_path / "ws").resolve()
-    result = run_init(InitArgs(root=root, urls=tuple(origin.url for origin in origins.values())))
+    result = run_init(InitArgs(words=(*(origin.url for origin in origins.values()), str(root)), current_working_dir=str(tmp_path)))
     assert isinstance(result, Ok) and not result.ok_value.failed
 
     return root, origins

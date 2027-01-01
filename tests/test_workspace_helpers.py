@@ -37,18 +37,18 @@ def test_repo_name_is_the_last_url_part(url: str, name: str) -> None:
     assert repo_name(url) == name
 
 
-def test_urls_and_local_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_urls_and_local_paths(tmp_path: Path) -> None:
     (tmp_path / "local").mkdir()
+    cwd = str(tmp_path)
 
-    assert is_git_url("git@github.com:a/b.git")
-    assert is_git_url("https://github.com/a/b")
-    assert is_git_url("local")
-    assert not is_git_url("kora")
-    assert not is_git_url("--upload-pack=x")
+    assert is_git_url("git@github.com:a/b.git", cwd)
+    assert is_git_url("https://github.com/a/b", cwd)
+    assert is_git_url("local", cwd)
+    assert not is_git_url("kora", cwd)
+    assert not is_git_url("--upload-pack=x", cwd)
     # a relative path would be resolved from the bare repo by a later fetch
-    assert normalize_url("local") == str(tmp_path.resolve() / "local")
-    assert normalize_url("git@github.com:a/b.git") == "git@github.com:a/b.git"
+    assert normalize_url("local", cwd) == str(tmp_path / "local")
+    assert normalize_url("git@github.com:a/b.git", cwd) == "git@github.com:a/b.git"
 
 
 def test_root_is_the_nearest_folder_with_repos_and_main(tmp_path: Path) -> None:

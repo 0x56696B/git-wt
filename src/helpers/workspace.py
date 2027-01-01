@@ -31,19 +31,24 @@ def dash(branch: str) -> str:
     return branch.replace("/", "-")
 
 
-def is_git_url(value: str) -> bool:
+def is_remote_url(value: str) -> bool:
+    """`scheme://…` or the scp-like `host:path`. A local path is not one."""
+    return _REMOTE_URL.fullmatch(value) is not None
+
+
+def is_git_url(value: str, current_working_dir: str) -> bool:
     if value.startswith("-"):
         return False
 
-    return bool(_REMOTE_URL.fullmatch(value)) or value.startswith(("/", "./", "../", "~/")) or os.path.isdir(value)
+    return is_remote_url(value) or value.startswith(("/", "./", "../", "~/")) or os.path.isdir(os.path.join(current_working_dir, value))
 
 
-def normalize_url(url: str) -> str:
+def normalize_url(url: str, current_working_dir: str) -> str:
     """Make a local path absolute, so the stored origin works from every folder."""
-    if _REMOTE_URL.fullmatch(url):
+    if is_remote_url(url):
         return url
 
-    return os.path.abspath(os.path.expanduser(url))
+    return os.path.normpath(os.path.join(current_working_dir, os.path.expanduser(url)))
 
 
 def repo_name(url: str) -> str:

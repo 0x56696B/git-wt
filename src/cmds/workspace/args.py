@@ -4,8 +4,8 @@ from pathlib import Path
 
 @dataclass()
 class InitArgs:
-    root: Path
-    urls: tuple[str, ...]
+    words: tuple[str, ...]  # URL..., then an optional workspace path
+    current_working_dir: str
 
 
 @dataclass()

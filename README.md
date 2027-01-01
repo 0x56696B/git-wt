@@ -14,7 +14,7 @@ The standard Git workflow — stash, switch branch, work, switch back, pop stash
 
 ## Features
 
-**Bare-repo cloning.** `git wt clone` sets up the correct repository structure automatically. No manual `git clone --bare` and no fiddling with `origin` HEAD refs.
+**Workspace setup.** `git wt init` (or `git wt clone`) builds a workspace: each repo is a bare clone in `repos/`, its default branch is linked in `main/`. No manual `git clone --bare` and no fiddling with `origin` HEAD refs.
 
 **Ignored-file propagation.** When you create a new worktree, `git-wt` copies git-ignored files from the source branch — `.env`, `node_modules`, compiled outputs — so the new branch is immediately runnable. Control which patterns to skip via `--exclude` or the config file.
 
@@ -35,13 +35,12 @@ git wt config --remove-command "docker compose down"
 
 | Command | Description |
 |---------|-------------|
-| `git wt clone <repo> <dir>` | Clone as a bare repo and create the default worktree. |
+| `git wt init <url>... [<path>]` or `git wt clone <url>... [<path>]` | Set up a workspace (bare repos and `main/` links), or add repos to it. |
 | `git wt add <branch> [from]` | Create a new worktree, optionally derived from a specific branch. |
 | `git wt pull <branch>` | Fetch a remote branch and create a worktree for it. |
 | `git wt rm <branch...>` | Remove one or more worktrees. Guards against unmerged work. |
 | `git wt destroy <dir>` | Delete an entire bare repo and all its worktrees. |
 | `git wt config [options]` | View or update per-repository settings. |
-| `git wt init <root> <url>...` | Set up a workspace (bare repos and `main/` links), or add repos to it. |
 | `git wt task <TYPE> <NUM> <slug> [<repo>...]` | Create a task folder with one worktree per repo, on a new branch from the newest default branch. |
 | `git wt review <pr-url>` or `git wt review <repo> <branch>` | Create a read-only review folder for a pull request. |
 
@@ -52,9 +51,10 @@ Run `git wt <command> --help` for the full options of any command.
 ## Workflow
 
 ```bash
-# Clone and get to work immediately
-git wt clone git@github.com:acme/my-app.git ~/projects/my-app
-cd ~/projects/my-app/main
+# A workspace in ./my-app, the bare repo in my-app/repos/my-app
+cd ~/projects
+git wt clone git@github.com:acme/my-app.git
+cd my-app/main/my-app
 
 # New feature? Spin up a worktree — .env and node_modules already copied over
 git wt add feat/auth main
@@ -67,16 +67,19 @@ git wt rm feat-auth
 git wt rm feat-auth --force    # skip the merge check
 git wt rm feat-a feat-b feat-c # remove several at once
 
-# Project wrapped up? Tear the whole thing down
-git wt destroy ~/projects/my-app
+# Done with a repo? Delete its bare repo and all its worktrees
+git wt destroy ~/projects/my-app/repos/my-app
 ```
 
 ### Multi-repo workspace
 
 ```bash
-# Bare clones in repos/, default branches linked in main/
-git wt init ~/projects/acme git@github.com:acme/api.git git@github.com:acme/web.git
+# Several repos need the workspace path, given last
+git wt init git@github.com:acme/api.git git@github.com:acme/web.git ~/projects/acme
 cd ~/projects/acme
+
+# Inside a workspace, more repos go into it
+git wt init git@github.com:acme/docs.git
 
 # STORY-123-add-login/ with links to one worktree per repo on branch feat-123-add-login
 git wt task STORY 123 add-login        # every repo
@@ -86,6 +89,8 @@ git wt task BUG 00000 fix-typo web     # no ticket, one repo
 git wt review https://github.com/acme/api/pull/42
 git wt review web feat/payment
 ```
+
+`init` and `clone` are one command. The last word is the workspace path when it is not a repo URL (`scheme://…` or `host:path`); a local repo path given last, after other words, is read as the path, so use a `file://` URL there. Without a path, the repos go into the workspace around the current folder. Outside a workspace, one URL creates `./<repo>` and several URLs are refused.
 
 `task` and `review` find the workspace from the current folder upward; `--root <root>` overrides this. Each command prints one line per repo, stops at the first failed repo, and never deletes, resets or overwrites your files. Run the same line again to add what is missing.
 
@@ -111,8 +116,8 @@ git wt config --list
 ## Requirements
 
 - Python ≥ 3.12
-- An SSH agent with your key loaded (`ssh-add`) for `clone` and `pull`
-- `git` on `PATH` for `init`, `task` and `review`
+- An SSH agent with your key loaded (`ssh-add`) for cloning and fetching
+- `git` on `PATH` for `init`, `clone`, `task` and `review`
 - For PR links: `gh` (GitHub) or `az` with the `azure-devops` extension (Azure DevOps), signed in
 
 ---
