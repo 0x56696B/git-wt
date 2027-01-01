@@ -1,0 +1,18 @@
+{
+	"name": "git-wt",
+	"owner": {
+		"name": "Viktor Stamoff"
+	},
+	"metadata": {
+		"description": "Oh My Pi (omp) plugins for git-wt"
+	},
+	"plugins": [
+		{
+			"name": "worktree",
+			"description": "The /git-wt command: asks for the missing arguments and runs git-wt init, task or review.",
+			"version": "0.1.0",
+			"source": "./plugins/worktree",
+			"category": "development"
+		}
+	]
+}

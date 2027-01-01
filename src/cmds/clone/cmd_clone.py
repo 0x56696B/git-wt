@@ -5,7 +5,9 @@ from pathlib import Path
 import pygit2 as pg
 from result import Err, Ok, Result
 
+from ...errors.clone_err import CloneErr
 from ...errors.directory_not_empty import DirectoryNotEmpty
+from ...errors.git_auth_error import GitAuthError
 from ...errors.path_cannot_be_file import PathCannotBeFile
 from ...errors.worktree_creation_err import WorktreeCreationErr
 from ...helpers.auth_agent_callback import AuthAgentCallback
@@ -43,9 +45,9 @@ def clone_repository(
             callbacks=AuthAgentCallback(),
         )
 
-    except pg.GitError as e:
-        log.fatal("An error occurred; error=%s", e)
-        return Err(DirectoryNotEmpty())
+    except (pg.GitError, GitAuthError) as e:
+        log.debug("Clone failed; error=%s", e)
+        return Err(CloneErr(str(e) or "SSH authentication failed; only keys from the SSH agent are supported"))
 
     assert Path(repo.path).absolute() == clone_args.dest.absolute(), "A BARE repository must be created at the designated path"
 
@@ -53,7 +55,7 @@ def clone_repository(
 
     log.debug("Detected default branch; branch=%s", default_branch)
 
-    wt_res = _create_default_worktree(repo, clone_args.dest.absolute(), default_branch)
+    wt_res = create_default_worktree(repo, clone_args.dest.absolute(), default_branch)
     match wt_res:
         case Err(_) as err:
             return err
@@ -74,7 +76,7 @@ def _get_default_branch(repo: pg.Repository) -> str:
         return "main"
 
 
-def _create_default_worktree(repo: pg.Repository, dest: Path, branch_name: str) -> Result[None, WorktreeCreationErr]:
+def create_default_worktree(repo: pg.Repository, dest: Path, branch_name: str) -> Result[None, WorktreeCreationErr]:
     log = logging.getLogger(__name__)
 
     wt_path = dest / branch_name
@@ -88,7 +90,7 @@ def _create_default_worktree(repo: pg.Repository, dest: Path, branch_name: str) 
     try:
         ref = repo.lookup_reference(f"refs/heads/{branch_name}")
         _new_wt = repo.add_worktree(branch_name, str(wt_path), ref)
-    except (pg.GitError, OSError) as e:
+    except (pg.GitError, OSError, KeyError, ValueError) as e:
         log.error("Failed to create default worktree; branch=%s, error=%s", branch_name, e)
         return Err(WorktreeCreationErr())
 

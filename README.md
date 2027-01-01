@@ -41,6 +41,9 @@ git wt config --remove-command "docker compose down"
 | `git wt rm <branch...>` | Remove one or more worktrees. Guards against unmerged work. |
 | `git wt destroy <dir>` | Delete an entire bare repo and all its worktrees. |
 | `git wt config [options]` | View or update per-repository settings. |
+| `git wt init <root> <url>...` | Set up a workspace (bare repos and `main/` links), or add repos to it. |
+| `git wt task <TYPE> <NUM> <slug> [<repo>...]` | Create a task folder with one worktree per repo, on a new branch from the newest default branch. |
+| `git wt review <pr-url>` or `git wt review <repo> <branch>` | Create a read-only review folder for a pull request. |
 
 Run `git wt <command> --help` for the full options of any command.
 
@@ -68,6 +71,24 @@ git wt rm feat-a feat-b feat-c # remove several at once
 git wt destroy ~/projects/my-app
 ```
 
+### Multi-repo workspace
+
+```bash
+# Bare clones in repos/, default branches linked in main/
+git wt init ~/projects/acme git@github.com:acme/api.git git@github.com:acme/web.git
+cd ~/projects/acme
+
+# STORY-123-add-login/ with links to one worktree per repo on branch feat-123-add-login
+git wt task STORY 123 add-login        # every repo
+git wt task BUG 00000 fix-typo web     # no ticket, one repo
+
+# PR-REVIEW-<number>-<slug>/, from a GitHub or Azure DevOps link, or from a branch
+git wt review https://github.com/acme/api/pull/42
+git wt review web feat/payment
+```
+
+`task` and `review` find the workspace from the current folder upward; `--root <root>` overrides this. Each command prints one line per repo, stops at the first failed repo, and never deletes, resets or overwrites your files. Run the same line again to add what is missing.
+
 ---
 
 ## Per-repo configuration
@@ -91,6 +112,8 @@ git wt config --list
 
 - Python ≥ 3.12
 - An SSH agent with your key loaded (`ssh-add`) for `clone` and `pull`
+- `git` on `PATH` for `init`, `task` and `review`
+- For PR links: `gh` (GitHub) or `az` with the `azure-devops` extension (Azure DevOps), signed in
 
 ---
 

@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 import click
-from result import Err, Ok
+from result import Err, Ok, Result
 
 from .cmds.add.args_add import AddArgs
 from .cmds.add.cmd_add import add_worktree
@@ -19,19 +19,28 @@ from .cmds.pull.args_pull import PullArgs
 from .cmds.pull.cmd_pull import pull_worktree
 from .cmds.rm.args_rm import RmArgs
 from .cmds.rm.cmd_rm import remove_worktree
+from .cmds.workspace.args import InitArgs, ReviewArgs, TaskArgs
+from .cmds.workspace.cmd_init import run_init
+from .cmds.workspace.cmd_review import run_review
+from .cmds.workspace.cmd_task import run_task
+from .cmds.workspace.report import Report
+from .errors.clone_err import CloneErr
 from .errors.config_perm_err import ConfigPermErr
 from .errors.config_read_err import ConfigReadErr
 from .errors.config_write_err import ConfigWriteErr
+from .errors.copy_err import CopyErr
 from .errors.derived_branch_does_not_exist import DeriveBranchDoesNotExist
 from .errors.destroy_err import DestroyErr
 from .errors.directory_not_empty import DirectoryNotEmpty
 from .errors.directory_not_found_err import DirectoryNotFoundErr
 from .errors.fetch_err import FetchErr
+from .errors.local_branch_exists_err import LocalBranchExistsErr
 from .errors.no_fast_forward_merge import NoFastForwardMerge
 from .errors.not_bare_repo_err import NotBareRepoErr
 from .errors.path_cannot_be_file import PathCannotBeFile
 from .errors.remote_branch_not_found_err import RemoteBranchNotFoundErr
 from .errors.unmerged_changes_err import UnmergedChangesErr
+from .errors.workspace_err import WorkspaceErr
 from .errors.worktree_already_exists import WorktreeAlreadyExistsErr
 from .errors.worktree_creation_err import WorktreeCreationErr
 from .errors.worktree_not_found_err import WorktreeNotFoundErr
@@ -42,7 +51,7 @@ from .helpers.logger import setup_logging
 
 
 @click.group()
-@click.version_option("1.0.3")
+@click.version_option("1.1.0")
 def cli():
     """A git-worktree extension to make using worktrees a pain of the past"""
     setup_logging()
@@ -62,9 +71,9 @@ def cli():
     "--exclude",
     "-e",
     type=str,
-    default=[],
+    multiple=True,
     help="""
-Exclude files from being copied over. Provide a comma-seperated list
+Exclude files from being copied over. Provide a comma-seperated list, or repeat the option
 
 Example: `--exclude="node_modules,dist,target,bin"`
 
@@ -74,7 +83,7 @@ WARNING: This can override the config file
 def add(
     new_branch_name: str,
     derive_from_branch: str,
-    exclude: list[str] | None = None,
+    exclude: tuple[str, ...] = (),
     force: bool = False,
 ):
     """
@@ -87,7 +96,7 @@ def add(
 
     # Take these from config
     should_nest_dirs: bool = False
-    exclude_files_from_copy: list[str] = exclude or []
+    exclude_files_from_copy: list[str] = [pattern.strip() for value in exclude for pattern in value.split(",") if pattern.strip()]
 
     add_args = AddArgs(
         new_branch_name,
@@ -118,6 +127,18 @@ def add(
         case Err(NoFastForwardMerge()):
             log.error("The derived branch has conflicts and cannot fast-forward changes from origin.")
             exit(ExitCode.ERR_NO_FF_MERGE)
+
+        case Err(LocalBranchExistsErr(branch_name=name)):
+            log.error("Branch %s exists locally without a worktree. git wt add cannot reuse it.", name)
+            exit(ExitCode.ERR_WORKTREE)
+
+        case Err(ConfigReadErr()):
+            log.error("Failed to read the config file.")
+            exit(ExitCode.ERR_CONFIG_READ)
+
+        case Err(CopyErr(message=message)):
+            log.error("Worktree created, but copying ignored files failed: %s", message)
+            exit(ExitCode.ERR_WORKSPACE)
 
         case Err(_):
             log.fatal("Something has gone horribly wrong. Aborting immediately!")
@@ -278,6 +299,10 @@ def clone(repository: str, directory: str):
         case Err(WorktreeCreationErr()):
             log.error("Repository cloned but failed to create the default worktree.")
             exit(ExitCode.ERR_WORKTREE)
+
+        case Err(CloneErr(message=message)):
+            log.error("Clone failed: %s", message)
+            exit(ExitCode.ERR_CLONE)
 
         case Err(_):
             log.fatal("Something has gone horribly wrong. Aborting immediately!")
@@ -515,6 +540,69 @@ def switch():
     """
 
     click.echo("NOT IMPLEMENTED, YET!")
+
+
+def _finish_workspace(result: Result[Report, WorkspaceErr]) -> None:
+    log = logging.getLogger(__name__)
+
+    match result:
+        case Err(WorkspaceErr(code=code, message=message)):
+            log.error("%s", message)
+            exit(code)
+
+        case Ok(report):
+            click.echo(report.format())
+            exit(ExitCode.ERR_WORKSPACE if report.failed else ExitCode.SUCCESS)
+
+
+_root_option = click.option(
+    "--root",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Workspace root. Default: found from the current folder upward.",
+)
+
+
+@cli.command()
+@click.argument("ROOT", type=click.Path(path_type=Path))
+@click.argument("URLS", nargs=-1, required=True, type=str)
+def init(root: Path, urls: tuple[str, ...]):
+    """
+    Set up a workspace in ROOT, or add repositories to it.
+
+    Each URL is cloned as a bare repo into ROOT/repos/, and its default branch is linked in ROOT/main/.
+    A second run adds only what is missing.
+    """
+    _finish_workspace(run_init(InitArgs(root=root, urls=urls)))
+
+
+@cli.command()
+@click.argument("TASK_TYPE", metavar="TYPE", type=str)
+@click.argument("NUM", type=str)
+@click.argument("SLUG", type=str)
+@click.argument("REPOS", nargs=-1, type=str)
+@_root_option
+def task(task_type: str, num: str, slug: str, repos: tuple[str, ...], root: Path | None):
+    """
+    Start a task: a folder <TYPE>-<NUM>-<SLUG> with one worktree per repo on a new branch.
+
+    TYPE is BUG, STORY, ISSUE, POC, RESEARCH or CHORE. NUM is the ticket number, 00000 without a ticket.
+    Without REPOS the task covers every repo of the workspace.
+    """
+    args = TaskArgs(task_type=task_type, number=num, slug=slug, repos=repos, current_working_dir=os.getcwd(), root=root)
+    _finish_workspace(run_task(args))
+
+
+@cli.command()
+@click.argument("TARGET", nargs=-1, required=True, type=str)
+@_root_option
+def review(target: tuple[str, ...], root: Path | None):
+    """
+    Create a read-only review folder for a pull request.
+
+    TARGET is a GitHub or Azure DevOps PR link, or REPO BRANCH.
+    """
+    _finish_workspace(run_review(ReviewArgs(target=target, current_working_dir=os.getcwd(), root=root)))
 
 
 if __name__ == "__main__":

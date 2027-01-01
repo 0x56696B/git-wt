@@ -75,6 +75,15 @@ def get_list_value(config: configparser.RawConfigParser, section: str, key: str)
     return [line.strip() for line in raw.splitlines() if line.strip()]
 
 
+def get_repo_exclude(repo_path: str) -> Result[list[str], ConfigReadErr]:
+    """Return the copy excludes that `git wt config` stored for repo_path."""
+    match read_config(CONFIG_PATH):
+        case Err(_) as err:
+            return err
+        case Ok(config):
+            return Ok(get_list_value(config, repo_path, "exclude_files"))
+
+
 def write_config_file(config: configparser.RawConfigParser, path: Path) -> Result[None, ConfigWriteErr]:
     log = logging.getLogger(__name__)
 

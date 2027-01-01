@@ -24,3 +24,6 @@ class ExitCode(IntEnum):
     ERR_DIR_NOT_FOUND = 177  # Directory does not exist
     ERR_REMOTE_BRANCH_NOT_FOUND = 178  # Remote branch does not exist
     ERR_FETCH = 179  # Failed to fetch from remote
+    ERR_WORKSPACE = 180  # A repo failed in a workspace command, or a file copy failed
+    ERR_WORKSPACE_REFUSED = 181  # Workspace command refused before any change
+    ERR_CLONE = 182  # Clone failed
