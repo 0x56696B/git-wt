@@ -7,6 +7,7 @@ Guidance for AI agents that work in this repo.
 - Make one branch for each change. Branch from `origin/main`.
 - Send each change through a PR to `main`. Do not push to `main` directly.
 - Merge with squash and merge. Use a Conventional Commits PR title and body, because they become the squash commit.
+- Repeat every breaking marker from the branch commits in the PR title or body. The release reads the squash commit on `main`. CI fails when a marker is missing.
 - Follow `specs/003-contribution-flow/spec.md` for the full flow.
 
 ## Commit messages

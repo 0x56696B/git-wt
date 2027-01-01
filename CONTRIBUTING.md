@@ -13,6 +13,7 @@ Read this file before you send a change. The full rules are in `specs/003-contri
 - Make one branch for each change. Name it with the commit type, for example `feat/add-list-command` or `fix/rm-unmerged`.
 - Open a PR to `main`.
 - Merge PRs with squash and merge. The PR title and body become the squash commit message, so use the Conventional Commits format there too.
+- Put every breaking marker in the PR title or body. The release reads the squash commit on `main`, not the branch commits. CI fails when a PR commit has a breaking marker missing from the PR title and body.
 
 ## Commit messages
 

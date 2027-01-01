@@ -55,6 +55,7 @@ CI checks the PR. The checks cover code, commit messages, conflicts and secrets.
 3. **Given** a PR with a committed secret, **When** CI runs, **Then** the secret check fails and the PR cannot merge.
 4. **Given** a PR with one invalid commit message, **When** CI runs, **Then** the commit-message check fails and the PR cannot merge.
 5. **Given** a PR with all checks green and an approving review, **When** the PR merges, **Then** the merge uses squash and merge.
+6. **Given** a PR with a breaking commit whose PR title and body lack the marker, **When** CI runs, **Then** the commit-message check fails and the PR cannot merge.
 
 ### User Story 3 - Release a new version after merge (Priority: P1)
 
@@ -102,6 +103,8 @@ A merge to `main` starts the release pipeline. The pipeline reads the history si
 - **FR-017**: `git wt --version` MUST print the released version without the `v`.
 - **FR-018**: `AGENTS.md` and `CONTRIBUTING.md` MUST state the commit rules and the contribution flow.
 - **FR-019**: The local commit hook MUST accept the same commit format as FR-001 and FR-002.
+- **FR-020**: The squash commit message MUST keep every breaking marker from the PR commits. The PR title or PR body MUST carry each breaking marker.
+- **FR-021**: The commit-message check MUST fail when a PR commit has a breaking marker and the PR title and body lack it.
 
 ### Key Entities
 
