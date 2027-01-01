@@ -146,7 +146,7 @@ def _add_worktree(add_args: AddArgs, git_dir: str, branch_name: str) -> Result[b
     )
 
     try:
-        create_worktree(bare_repo, branch_name, wt_path, existing_branch if repaired else None, keep_entry=repaired)
+        create_worktree(bare_repo, branch_name, wt_path, existing_branch if repaired else None)
 
     except pg.AlreadyExistsError:
         log.error(

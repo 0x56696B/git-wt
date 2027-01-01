@@ -52,6 +52,11 @@ class Scenario:
     def error_code(self) -> ExitCode:
         return ExitCode.ERR_WORKTREE if self.command in ("add", "pull") else ExitCode.ERR_WORKSPACE
 
+    @property
+    def busy_code(self) -> ExitCode:
+        """task and review refuse a busy repo before they make their folder."""
+        return ExitCode.ERR_WORKSPACE_REFUSED if self.command in ("task", "review") else self.error_code
+
     def run(self) -> Result:
         with chdir(self.cwd):
             return CliRunner().invoke(cli, list(self.args))
@@ -221,7 +226,7 @@ def test_second_run_changes_nothing_while_another_works(workspace, command: str,
     with _other_run(scenario.bare):
         result = scenario.run()
 
-    assert result.exit_code == scenario.error_code, result.output
+    assert result.exit_code == scenario.busy_code, result.output
     assert "another git-wt run" in result.output + caplog.text
     assert (scenario.worktree / "stray.txt").exists()
     assert not (scenario.admin / "index").exists()
@@ -321,3 +326,34 @@ def test_add_and_pull_return_whether_they_repaired(workspace) -> None:
         shutil.rmtree(bare / "feat-payment")
         assert add_worktree(AddArgs("feat-x", "main")) == Ok(True)
         assert pull_worktree(pull_args) == Ok(True)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_failed_repair_keeps_the_entry_and_the_next_run_repairs(workspace, tmp_path: Path, command: str) -> None:
+    # The origin holds big.bin, so a repair must write past the file size limit
+    scenario = _made(workspace, command)
+    _damage(scenario, "half-made")
+
+    failed = _run_with_file_size_limit(scenario, tmp_path)
+
+    assert failed.returncode != 0
+    assert scenario.admin.exists()
+    assert not os.path.lexists(scenario.worktree)
+
+    result = scenario.run()
+
+    assert _repaired(result), result.output
+    _assert_complete(scenario)
+
+
+@pytest.mark.parametrize("command", ["task", "review"])
+def test_a_busy_repo_leaves_no_new_folder(workspace, command: str) -> None:
+    root, _ = workspace
+    scenario = _scenario(root, "", command)
+    before = sorted(root.iterdir())
+
+    with _other_run(scenario.bare):
+        result = scenario.run()
+
+    assert result.exit_code != ExitCode.SUCCESS
+    assert sorted(root.iterdir()) == before

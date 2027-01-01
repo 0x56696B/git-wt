@@ -8,8 +8,8 @@ import fcntl
 import logging
 import os
 import shutil
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import pygit2 as pg
@@ -52,6 +52,13 @@ def repo_guard(bare: Path) -> Iterator[bool]:
         os.close(descriptor)
 
 
+@contextmanager
+def repo_guards(bares: Iterable[Path]) -> Iterator[Path | None]:
+    """`repo_guard` for several repos at once. Yields the first bare repo that another run holds, or None."""
+    with ExitStack() as guards:
+        yield next((bare for bare in bares if not guards.enter_context(repo_guard(bare))), None)
+
+
 def guarded[T](bare: Path, step: Callable[[], Result[T, str]]) -> Result[T, str]:
     """Run one repo step of a workspace command under the lock of its bare repo."""
     with repo_guard(bare) as free:
@@ -60,9 +67,10 @@ def guarded[T](bare: Path, step: Callable[[], Result[T, str]]) -> Result[T, str]
 
 def repair_worktree(bare: Path, path: Path) -> Result[bool, WorktreeLockedErr]:
     """
-    Remove the worktree at path when it is half-made, or registered with no folder. Ok(True) when it was removed.
+    Remove the folder of a half-made worktree at path. Ok(True) when path is registered and now has no folder.
 
-    The branch stays. A locked worktree is never removed.
+    The branch and the registration stay, so that a run that stops before it makes the worktree again leaves a repair
+    for the next run. `create_worktree` replaces the registration. A locked worktree is never removed.
     """
     admin = _admin_dir(bare, path)
     if admin is None or path.is_symlink():
@@ -75,21 +83,25 @@ def repair_worktree(bare: Path, path: Path) -> Result[bool, WorktreeLockedErr]:
         return Err(WorktreeLockedErr(path))
 
     logging.getLogger(__name__).warning("Removing a half-made or missing worktree; path=%s", path)
-    discard_worktree(bare, path)
+    discard_worktree(bare, path, keep_entry=True)
 
     return Ok(True)
 
 
-def create_worktree(repo: pg.Repository, name: str, path: Path, ref: pg.Reference | None = None, keep_entry: bool = False) -> None:
+def create_worktree(repo: pg.Repository, name: str, path: Path, ref: pg.Reference | None = None) -> None:
     """
     `add_worktree` that leaves no folder and no registration when the checkout fails.
 
-    Without ref it also makes the branch name; removing that branch is the job of the caller. keep_entry is for a
-    repair: the registration stays, so that the next run repairs it again and reuses its branch.
+    A registration without a folder marks a repair: it is replaced, and a failed checkout keeps the new one.
+    Without ref it also makes the branch name; removing that branch is the job of the caller.
     """
     admin = Path(repo.path, "worktrees", name)
+    stale = None if os.path.lexists(path) else _admin_dir(Path(repo.path), path)
+    if stale is not None:
+        shutil.rmtree(stale)
+
     # Whatever was there before the call is not ours to remove
-    made = [entry for entry in ((path,) if keep_entry else (path, admin)) if not os.path.lexists(entry)]
+    made = [entry for entry in ((path,) if stale is not None else (path, admin)) if not os.path.lexists(entry)]
 
     try:
         repo.add_worktree(name, str(path), *([] if ref is None else [ref]))
@@ -101,7 +113,7 @@ def create_worktree(repo: pg.Repository, name: str, path: Path, ref: pg.Referenc
 
 
 def discard_worktree(bare: Path, path: Path, keep_entry: bool = False) -> None:
-    """Remove the folder and the registration of the worktree at path. keep_entry: see `create_worktree`."""
+    """Remove the folder and, unless keep_entry, the registration of the worktree at path."""
     admin = _admin_dir(bare, path)
     if admin is not None:
         # First, so that a run stopped in the middle of the removal leaves a half-made worktree

@@ -4,6 +4,7 @@ from urllib.parse import unquote
 
 from result import Err, Ok, Result
 
+from ...errors.repo_busy_err import RepoBusyErr
 from ...errors.workspace_err import WorkspaceErr
 from ...exit_codes import ExitCode
 from ...helpers.workspace import (
@@ -22,7 +23,7 @@ from ...helpers.workspace import (
     slugify,
     verify_link,
 )
-from ...helpers.worktree_repair import guarded, repair_worktree
+from ...helpers.worktree_repair import guarded, repair_worktree, repo_guard
 from .agents_md import write_task_guide
 from .args import ReviewArgs
 from .cmd_task import pull_branch
@@ -64,16 +65,21 @@ def run_review(args: ReviewArgs) -> Result[Report, WorkspaceErr]:
 
     # A long PR title must still fit in one file name
     name = f"PR-REVIEW-{number}-{slug}"[:255].rstrip("-")
-    match create_folder(root, name, None if number == _NO_NUMBER else f"PR-REVIEW-{number}-"):
-        case Err(message):
-            return Err(WorkspaceErr.refused(message))
-        case Ok(folder):
-            pass
+    # Before the folder, so that a run that meets a busy repo changes nothing
+    with repo_guard(root / "repos" / repo) as free:
+        if not free:
+            return Err(WorkspaceErr.refused(RepoBusyErr(root / "repos" / repo).message))
 
-    row = RepoRow(repo=repo, path=root / "repos" / repo / dash(branch), branch=branch)
-    report = run_rows([row], lambda row: guarded(root / "repos" / repo, lambda: _review_repo(root, folder, row)))
-    if report.done:
-        write_task_guide(folder, branch, report.done, read_only=True)
+        match create_folder(root, name, None if number == _NO_NUMBER else f"PR-REVIEW-{number}-"):
+            case Err(message):
+                return Err(WorkspaceErr.refused(message))
+            case Ok(folder):
+                pass
+
+        row = RepoRow(repo=repo, path=root / "repos" / repo / dash(branch), branch=branch)
+        report = run_rows([row], lambda row: guarded(root / "repos" / repo, lambda: _review_repo(root, folder, row)))
+        if report.done:
+            write_task_guide(folder, branch, report.done, read_only=True)
 
     return Ok(report)
 
@@ -131,6 +137,9 @@ def _review_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
             return err
         case Ok(worktrees):
             pass
+            # The registration that the repair kept has no folder
+            if repaired:
+                worktrees.pop(os.path.realpath(worktree), None)
 
     registered = os.path.realpath(worktree)
     if registered in worktrees:

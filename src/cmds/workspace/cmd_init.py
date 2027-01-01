@@ -175,6 +175,9 @@ def _init_bare(root: Path, url: str, row: RepoRow, bare: Path) -> Result[Status,
             return err
         case Ok(worktrees):
             pass
+            # The registration that the repair kept has no folder
+            if repaired:
+                worktrees.pop(os.path.realpath(worktree), None)
 
     if os.path.realpath(worktree) not in worktrees:
         if os.path.lexists(worktree):
