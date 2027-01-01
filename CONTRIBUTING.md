@@ -42,7 +42,7 @@ refactor: move the config reader
 BREAKING CHANGE: the config key name changes.
 ```
 
-The local hook `.githooks/commit-msg` checks the format. CI checks every commit in a PR.
+The local hook `.githooks/commit-msg` checks the format. CI checks every commit in a PR and the PR title. Merge commits count: update a branch with `git rebase origin/main`, or give the merge a Conventional Commits message.
 
 ## CI checks
 
@@ -53,7 +53,7 @@ Every PR to `main` runs these checks. All are required before merge:
 | lint | `ruff format --check src/` and `ruff check src/` |
 | build | Installs the package and runs `git-wt --version` |
 | test | Runs `pytest` |
-| commit-message check | Checks the Conventional Commits format on every PR commit |
+| commit-message check | Checks the Conventional Commits format on every PR commit and the PR title |
 | conflict check | Fails when the PR has a conflict with `main` |
 | secret scan | Runs gitleaks on the PR changes |
 
