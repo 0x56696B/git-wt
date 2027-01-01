@@ -12,86 +12,51 @@ concurrency:
 
 jobs:
   release:
-    name: Bump version and publish release
+    name: Tag and publish release
     runs-on: ubuntu-latest
-    if: "github.event.workflow_run.conclusion == 'success' && !startsWith(github.event.workflow_run.head_commit.message, 'chore: bump version')"
+    # Push runs only: a fork PR from a branch named `main` also passes the branch filter.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
 
     permissions:
       contents: write
 
     steps:
+      # The commit that CI checked, which may no longer be the tip of main.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
 
-      # ------------------------------------------------------------------ #
-      # Determine semver bump type from the merge commit message.           #
-      # Conventional commits:                                               #
-      #   BREAKING CHANGE / !:  -> major                                   #
-      #   feat:                 -> minor                                    #
-      #   anything else         -> patch                                    #
-      # ------------------------------------------------------------------ #
-      - name: Determine bump type
-        id: bump
-        env:
-          MSG_RAW: ${{ github.event.workflow_run.head_commit.message }}
-        run: |
-          MSG=$(echo "$MSG_RAW" | head -1)
-          if echo "$MSG" | grep -qiE "(BREAKING CHANGE|^[a-z]+(\([^)]*\))?!:)"; then
-            echo "type=major" >> "$GITHUB_OUTPUT"
-          elif echo "$MSG" | grep -qE "^feat(\([^)]*\))?:"; then
-            echo "type=minor" >> "$GITHUB_OUTPUT"
-          else
-            echo "type=patch" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Compute new version
-        id: version
-        run: |
-          CURRENT=$(grep '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
-          case "${{ steps.bump.outputs.type }}" in
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            patch) PATCH=$((PATCH + 1)) ;;
-          esac
-          NEW="${MAJOR}.${MINOR}.${PATCH}"
-          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
-          echo "new=$NEW"         >> "$GITHUB_OUTPUT"
-          echo "Bumping $CURRENT -> $NEW (type: ${{ steps.bump.outputs.type }})"
-
-      - name: Bump version in source files
-        run: |
-          NEW="${{ steps.version.outputs.new }}"
-          sed -i "s/^version = \".*\"/version = \"${NEW}\"/" pyproject.toml
-          sed -i "s/@click\.version_option(\"[^\"]*\")/@click.version_option(\"${NEW}\")/" src/main.py
-
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install Hatch
-        run: pip install hatch --quiet
+      - name: Compute the next version
+        id: version
+        run: python .github/scripts/conventional_commits.py next-version >> "$GITHUB_OUTPUT"
 
-      - name: Build wheel and sdist
-        run: hatch build
+      # The tag is the version source, so this edit goes into the artifacts only.
+      - name: Build the sdist and wheel
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed -i "s/^version = \".*\"/version = \"${VERSION}\"/" pyproject.toml
+          pip install hatch
+          hatch build
+          ls "dist/git_wt-${VERSION}.tar.gz" "dist/git_wt-${VERSION}-py3-none-any.whl"
 
-      - name: Commit, tag and push
+      - name: Push the release tag
+        env:
+          TAG: v${{ steps.version.outputs.version }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add pyproject.toml src/main.py
-          git commit -m "chore: bump version ${{ steps.version.outputs.current }} -> ${{ steps.version.outputs.new }}"
-          git tag -a "v${{ steps.version.outputs.new }}" -m "Release v${{ steps.version.outputs.new }}"
-          git push origin main --follow-tags
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
 
-      - name: Create GitHub Release
+      - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "v${{ steps.version.outputs.new }}" \
-            --title "v${{ steps.version.outputs.new }}" \
-            --generate-notes \
-            dist/*
+          TAG: v${{ steps.version.outputs.version }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes dist/*

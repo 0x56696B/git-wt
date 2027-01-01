@@ -26,10 +26,21 @@ Use it to:
 
 ## Install
 
+On macOS, install with [Homebrew](https://brew.sh):
+
 ```bash
-uv tool install --python 3.13 git+https://github.com/0x56696B/git-wt.git
-# or
+brew install 0x56696B/tap/git-wt
+git-wt --version
+```
+
+`brew upgrade git-wt` installs a newer release.
+
+On other systems, install from GitHub with `pipx` or `uv`:
+
+```bash
 pipx install --python python3.13 git+https://github.com/0x56696B/git-wt.git
+# or
+uv tool install --python 3.13 git+https://github.com/0x56696B/git-wt.git
 
 git-wt --version
 ```
@@ -38,7 +49,7 @@ Git finds the `git-wt` executable on your `PATH`, so `git wt <command>` and `git
 
 Requirements:
 
-- Python 3.12, 3.13 or 3.14 (the pinned `pygit2` has no prebuilt package for 3.15)
+- for `pipx` or `uv`, Python 3.12, 3.13 or 3.14 (the pinned `pygit2` has no prebuilt package for 3.15); Homebrew installs its own Python
 - `git` on `PATH`
 - for SSH URLs, an SSH agent with your key loaded (`ssh-add`)
 - for pull request links, a signed-in `gh` (GitHub) or `az` with the `azure-devops` extension (Azure DevOps)
