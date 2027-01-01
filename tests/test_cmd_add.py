@@ -122,6 +122,8 @@ def bare_with_ignored_files(tmp_path: Path, make_origin, monkeypatch: pytest.Mon
     (main / "sub" / "nested.cfg").write_text("nested\n")
     (main / "cache" / "deep").mkdir(parents=True)
     (main / "cache" / "deep" / "data").write_text("data\n")
+    (main / "certs").mkdir()  # git tracks no file in this folder
+    (main / "certs" / "dev.cfg").write_text("dev\n")
     (main / "README.md").write_text("changed, not committed\n")
     monkeypatch.chdir(bare)
 
@@ -138,15 +140,17 @@ class TestAddWorktreeCopy:
         assert (worktree / "sub" / "nested.cfg").read_text() == "nested\n"
         assert not (worktree / "deep").exists()  # the folder content must not spill into the root
         assert not (worktree / "nested.cfg").exists()
+        assert (worktree / "certs" / "dev.cfg").read_text() == "dev\n"
         assert (worktree / "README.md").read_text() == "# app\n"  # modified tracked files stay behind
 
     def test_exclude_option_matches_name_and_path(self, bare_with_ignored_files: Path) -> None:
-        result = CliRunner().invoke(cli, ["add", "feat-x", "main", "--exclude=cache,sub/nested.cfg", "-e", "skip.*"])
+        result = CliRunner().invoke(cli, ["add", "feat-x", "main", "--exclude=cache,certs,sub/nested.cfg", "-e", "skip.*"])
 
         worktree = bare_with_ignored_files / "feat-x"
         assert result.exit_code == ExitCode.SUCCESS, result.output
         assert (worktree / "local.cfg").is_file()
         assert not (worktree / "cache").exists()
+        assert not (worktree / "certs").exists()
         assert not (worktree / "sub" / "nested.cfg").exists()
         assert not (worktree / "skip.cfg").exists()
 
