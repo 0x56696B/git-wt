@@ -174,7 +174,8 @@ def copy_ignored_files(source: Path, target: Path, exclude: list[str]) -> Result
     log.info("Preparing for file copying; copy_from=%s, copy_to=%s", source, target)
 
     patterns = [pattern.rstrip("/") for pattern in exclude]
-    status = pg.Repository(source).status(untracked_files="no", ignored=True)
+    # "all" lists the ignored files inside untracked folders; "no" and "normal" leave them out.
+    status = pg.Repository(source).status(untracked_files="all", ignored=True)
 
     try:
         for entry, flags in status.items():
@@ -183,7 +184,9 @@ def copy_ignored_files(source: Path, target: Path, exclude: list[str]) -> Result
                 continue
 
             relative = PurePosixPath(entry)
-            if any(fnmatch(relative.name, pattern) or fnmatch(str(relative), pattern) for pattern in patterns):
+            # The folders count too, so that a folder pattern also excludes the files listed inside it
+            paths = (relative, *relative.parents[:-1])
+            if any(fnmatch(path.name, pattern) or fnmatch(str(path), pattern) for path in paths for pattern in patterns):
                 log.debug("Excluded from copy; entry=%s", entry)
                 continue
 
