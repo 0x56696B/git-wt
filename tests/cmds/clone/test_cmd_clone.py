@@ -1,12 +1,13 @@
-import pytest
-import pygit2 as pg
 from pathlib import Path
-from result import Ok, Err
 
-from src.cmds.clone.cmd_clone import clone_repository
+import pygit2 as pg
+from result import Err, Ok
+
 from src.cmds.clone.args_clone import CloneArgs
-from src.errors.path_cannot_be_file import PathCannotBeFile
+from src.cmds.clone.cmd_clone import clone_repository
+from src.errors.clone_err import CloneErr
 from src.errors.directory_not_empty import DirectoryNotEmpty
+from src.errors.path_cannot_be_file import PathCannotBeFile
 
 
 class TestCloneRepository:
@@ -85,3 +86,12 @@ class TestCloneRepository:
 
         assert isinstance(result, Err)
         assert isinstance(result.err_value, DirectoryNotEmpty)
+
+    def test_clone_failure_returns_the_git_error_text(self, tmp_path):
+        """A failed clone reports git's message instead of a generic error."""
+        clone_args = CloneArgs(repository_link=str(tmp_path / "missing.git"), dest=tmp_path / "target")
+        result = clone_repository(clone_args)
+
+        assert isinstance(result, Err)
+        assert isinstance(result.err_value, CloneErr)
+        assert result.err_value.message

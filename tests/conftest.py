@@ -1,8 +1,29 @@
 import gc
+import os
 import shutil
 
 import pygit2 as pg
 import pytest
+
+from src.helpers import config_file
+from tests.git_helpers import make_origin as _make_origin
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_config(tmp_path, monkeypatch):
+    """Keep tests away from the user's git-wt config and git settings."""
+    monkeypatch.setattr(config_file, "CONFIG_PATH", tmp_path / "gitconfig_wt")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@test.com")
+
+
+@pytest.fixture
+def make_origin(tmp_path):
+    """Build a named local origin repository."""
+    return lambda name: _make_origin(tmp_path, name)
 
 
 @pytest.fixture

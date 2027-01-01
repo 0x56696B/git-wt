@@ -1,17 +1,21 @@
 import logging
 import os
+from collections.abc import Callable
 from fnmatch import fnmatch
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from shutil import copy2, copytree
 
 import pygit2 as pg
 from result import Err, Ok, Result
 
+from ...errors.copy_err import CopyErr
 from ...errors.derived_branch_does_not_exist import DeriveBranchDoesNotExist
+from ...errors.local_branch_exists_err import LocalBranchExistsErr
 from ...errors.no_fast_forward_merge import NoFastForwardMerge
 from ...errors.not_bare_repo_err import NotBareRepoErr
 from ...errors.worktree_already_exists import WorktreeAlreadyExistsErr
 from ...errors.worktree_creation_err import WorktreeCreationErr
+from ...helpers.config_file import get_repo_exclude
 from ...helpers.find_git import get_git_dir
 from .args_add import AddArgs
 from .result_add import AddWorktreeError
@@ -63,6 +67,21 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
             current_path,
         )
         return Err(NotBareRepoErr())
+
+    # A new branch with the same name would fail later; a branch without a worktree cannot be reused
+    existing_branch = bare_repo.branches.local.get(branch_name)
+    if existing_branch is not None and not existing_branch.is_checked_out():
+        log.warning("Branch exists without a worktree; branch=%s", branch_name)
+        return Err(LocalBranchExistsErr(branch_name))
+
+    # Read before the worktree exists, so a broken config changes nothing
+    exclude = add_args.exclude
+    if not exclude:
+        match get_repo_exclude(git_dir):
+            case Err(_) as err:
+                return err
+            case Ok(configured):
+                exclude = configured
 
     # TODO: Check if this fetches main branch, if configured
     # remote = repo.remotes["origin"]
@@ -141,48 +160,63 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
     assert new_worktree.name == branch_name, "Worktree name must equal to the branch name provided"
     assert new_worktree.path == str(wt_path), "The path of the worktree must be the same as the given path for worktree creation"
 
-    derive_branch_path: Path = Path(git_dir, add_args.derive_from_branch)
-    log.info(
-        "Preparing for file copying; copy_from=%s, copy_to=%s",
-        str(derive_branch_path),
-        new_worktree.path,
-    )
+    return copy_ignored_files(Path(git_dir, add_args.derive_from_branch), Path(new_worktree.path), exclude)
 
-    derived_repo = pg.Repository(derive_branch_path)
-    log.debug(
-        "Derived repository opened; derived_repository=%s; derived_repo_workdir=%s",
-        derived_repo,
-        derived_repo.workdir,
-    )
 
-    git_ignored_files = [Path(derived_repo.workdir, ignored) for ignored in derived_repo.status(untracked_files="no", ignored=True)]
-    git_ignored_filtered_files = [
-        ignored_file
-        for ignored_file in git_ignored_files
-        if not any(fnmatch(ignored_file.name, excluded_glob) for excluded_glob in add_args.exclude)
-    ]
+def copy_ignored_files(source: Path, target: Path, exclude: list[str]) -> Result[None, CopyErr]:
+    """
+    Copy the git-ignored entries of the source worktree to the same relative paths in target.
 
-    log.debug(
-        "Found git ignored files from derived branch; git_ignored_files=%s",
-        git_ignored_filtered_files,
-    )
+    An existing file in target is never overwritten, so a second call only adds what is missing.
+    """
+    log = logging.getLogger(__name__)
+
+    log.info("Preparing for file copying; copy_from=%s, copy_to=%s", source, target)
+
+    patterns = [pattern.rstrip("/") for pattern in exclude]
+    status = pg.Repository(source).status(untracked_files="no", ignored=True)
 
     try:
-        for path in git_ignored_filtered_files:
-            cp_res: str | None = None
+        for entry, flags in status.items():
+            # The status also holds modified tracked files
+            if not flags & pg.enums.FileStatus.IGNORED:
+                continue
 
-            if path.is_file() and path.name != ".git":
-                cp_res = copy2(str(path), new_worktree.path, follow_symlinks=True)
+            relative = PurePosixPath(entry)
+            if any(fnmatch(relative.name, pattern) or fnmatch(str(relative), pattern) for pattern in patterns):
+                log.debug("Excluded from copy; entry=%s", entry)
+                continue
 
-            elif path.is_dir():
-                cp_res = copytree(str(path), new_worktree.path, symlinks=True, dirs_exist_ok=True)
+            src = source / relative
+            dst = target / relative
+            if dst.is_symlink() or dst.is_file():
+                continue
+
+            if src.is_dir():
+                copytree(src, dst, symlinks=True, dirs_exist_ok=True, ignore=_skip_existing(src, dst) if dst.exists() else None)
+
+            elif src.is_file() and src.name != ".git":
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                copy2(src, dst)
 
             else:
-                log.debug("Neither a dir, nor a file, that should be copied; file=%s", path)
+                log.debug("Neither a dir, nor a file, that should be copied; file=%s", src)
+                continue
 
-            log.info("Copied ignored file; file=%s", cp_res)
+            log.info("Copied ignored file; file=%s", dst)
 
     except OSError as os_err:
         log.error("A copy error occurred; err=%s", os_err)
+        return Err(CopyErr(str(os_err)))
 
     return Ok(None)
+
+
+def _skip_existing(source: Path, target: Path) -> Callable[[str, list[str]], list[str]]:
+    """Build a copytree `ignore` callback that leaves the files of target untouched."""
+
+    def ignore(directory: str, names: list[str]) -> list[str]:
+        destination = target / Path(directory).relative_to(source)
+        return [name for name in names if (destination / name).is_symlink() or (destination / name).is_file()]
+
+    return ignore

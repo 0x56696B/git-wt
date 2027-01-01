@@ -1,0 +1,12 @@
+{
+	"name": "omp-git-wt",
+	"version": "0.1.0",
+	"description": "The /git-wt command for the Oh My Pi coding agent: set up git-wt workspaces.",
+	"private": true,
+	"type": "module",
+	"omp": {
+		"extensions": [
+			"./worktree.ts"
+		]
+	}
+}
