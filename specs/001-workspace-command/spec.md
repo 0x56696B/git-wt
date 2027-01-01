@@ -207,11 +207,11 @@ The user types `/git-wt` with all, some or none of the details. The command asks
 - A PR link needs a signed-in host tool (`gh` for GitHub, `az` for Azure DevOps).
 - The shell commands never ask questions. They fail with a usage message.
 - Fork PRs are out of scope.
-- `git-wt` is installed and on `PATH`. The dotfiles `git-wt` role installs it.
+- `git-wt` is installed and on `PATH`. The dotfiles `git-wt` role installs it with Homebrew (see `specs/002-install/spec.md`).
 - Changes to the existing commands are limited to: a failed `clone` returns the real git error (FR-025), a failed file copy in `add` is an error (FR-026), the `add` ignored-folder and exclude fix (FR-016), and the `clone` alias (FR-035).
 
 ## Resolved Questions
 
 - **Q1 (FR-016)**: Fixed. `git wt add` keeps the folder name, and both exclude paths work.
 - **Q2 (FR-018)**: Use `00000` for a review by repo and branch.
-- **Q3**: The dotfiles `git-wt` role installs the CLI.
+- **Q3**: The dotfiles `git-wt` role installs the CLI with Homebrew (see `specs/002-install/spec.md`).
