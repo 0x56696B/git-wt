@@ -4,6 +4,7 @@ Both commands use one breaking-change test, so the PR gate and the release canno
 disagree. Rules: specs/003-contribution-flow/spec.md.
 
     check         CI: validate the messages of the event that triggered the run.
+    hook          Local commit-msg hook: validate the message on stdin.
     next-version  Release: print `version=X.Y.Z` for HEAD from its tags and commits.
 """
 
@@ -86,6 +87,14 @@ def check() -> None:
     print(f"{len(checked)} message(s) follow the rules")
 
 
+def hook() -> None:
+    message = sys.stdin.read()
+    errors = format_errors(message)
+    if errors:
+        first_line = message.split("\n", 1)[0]
+        sys.exit("\n".join([f"Invalid commit message: {first_line}", *(f"- {error}" for error in errors)]))
+
+
 def next_version() -> None:
     tags = git("tag", "--merged", "HEAD", "--list", "v*", "--sort=-v:refname").split()
     last = next(filter(None, map(RELEASE_TAG.fullmatch, tags)), None)
@@ -109,4 +118,4 @@ def next_version() -> None:
 
 
 if __name__ == "__main__":
-    {"check": check, "next-version": next_version}[sys.argv[1]]()
+    {"check": check, "hook": hook, "next-version": next_version}[sys.argv[1]]()

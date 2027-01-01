@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +11,8 @@ import pytest
 
 from tests.git_helpers import git
 
-SCRIPT = Path(__file__).parents[1] / ".github" / "scripts" / "conventional_commits.py"
+ROOT = Path(__file__).parents[1]
+SCRIPT = ROOT / ".github" / "scripts" / "conventional_commits.py"
 
 
 @pytest.fixture
@@ -118,3 +120,47 @@ def test_push_check_does_not_count_the_squash_merge_suffix(repo, extra, returnco
     head = {"id": "0" * 40, "message": f"{subject} (#123)\n\n* ci: x"}
 
     assert check(repo, "push", {"head_commit": head}).returncode == returncode
+
+
+@pytest.fixture
+def hooked_repo(repo):
+    """A repo with the commit-msg hook enabled, as CONTRIBUTING.md sets it up."""
+    (repo / ".githooks").mkdir()
+    shutil.copy(ROOT / ".githooks" / "commit-msg", repo / ".githooks")
+    (repo / ".github" / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPT, repo / ".github" / "scripts")
+    git(repo, "config", "core.hooksPath", ".githooks")
+    return repo
+
+
+def git_commit(repo, *args, **env):
+    command = ["git", "commit", "-q", "--allow-empty", *args]
+    return subprocess.run(command, cwd=repo, env=os.environ | env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize(
+    ("message", "accepted"),
+    [
+        ("feat(api)!: drop the old flag", True),
+        ("fix: keep it\n\nBREAKING CHANGE: x", True),
+        ("feat: Add it", False),
+        ("feat: add it.", False),
+        ("feat: " + "x" * 67, False),
+        ("wip: add it", False),
+    ],
+)
+def test_commit_msg_hook(hooked_repo, message, accepted):
+    result = git_commit(hooked_repo, "-m", message)
+
+    assert (result.returncode == 0) is accepted, result.stderr
+
+
+def test_commit_msg_hook_ignores_the_editor_template(hooked_repo):
+    # Subject typed on the first line of `git commit -v`: the comments and the diff follow with no blank line.
+    (hooked_repo / "a.txt").write_text("a\n")
+    git(hooked_repo, "add", "a.txt")
+    editor = 'f() { sed "1s/.*/feat: add it/" "$1" >"$1.new" && mv "$1.new" "$1"; }; f'
+
+    result = git_commit(hooked_repo, "-v", GIT_EDITOR=editor)
+
+    assert result.returncode == 0, result.stderr
