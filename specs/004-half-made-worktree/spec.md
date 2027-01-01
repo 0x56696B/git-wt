@@ -41,7 +41,7 @@ Git cannot write the files, or the copy of ignored files fails. The same run rem
 
 **Acceptance Scenarios**:
 
-1. **Given** a checkout that fails, **When** the run ends, **Then** the folder, the worktree entry and a branch that this run made are gone, and the exit code is non-zero.
+1. **Given** a checkout that fails, **When** the run ends, **Then** the folder, the worktree entry and a branch that this run made are gone, and the exit code is non-zero. A failed repair keeps the entry that existed before the run, without a folder.
 2. **Given** a copy of ignored files that fails, **When** the run ends, **Then** the same removal happens.
 3. **Given** the cause is fixed, **When** the user runs the same line, **Then** the job finishes with no manual cleanup.
 
@@ -74,7 +74,7 @@ A second run starts while a first run still makes a worktree in the same repo.
 - **FR-002**: `init`, `task`, `review`, `add` and `pull` MUST remove and make again a half-made or missing worktree at the path they need. Edits in that folder are lost.
 - **FR-003**: A repair MUST use an existing local branch and MUST NOT delete it.
 - **FR-004**: The repair check MUST run before any other step in that worktree.
-- **FR-005**: When a checkout or a copy of ignored files fails, the system MUST remove the folder, the worktree entry and a local branch that this run made. It MUST exit non-zero.
+- **FR-005**: When a checkout or a copy of ignored files fails, the system MUST remove the folder, the worktree entry and a local branch that this run made. It MUST exit non-zero. During a repair, the entry existed before the run: the system MUST keep it without a folder, so that the next run repairs it and reuses its branch.
 - **FR-006**: After a repair, `init`, `task` and `review` MUST show the status `repaired` and count the repo as done. `add` and `pull` MUST print `repaired` on stdout. `repaired` wins over `created`.
 - **FR-007**: The system MUST NOT remove a finished worktree that an earlier run made and whose folder exists.
 - **FR-008**: The system MUST NOT remove a locked worktree. It MUST say that the worktree is locked and exit non-zero. The tool itself never locks a worktree.
