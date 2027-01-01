@@ -11,6 +11,7 @@ from ...errors.git_auth_error import GitAuthError
 from ...errors.path_cannot_be_file import PathCannotBeFile
 from ...errors.worktree_creation_err import WorktreeCreationErr
 from ...helpers.auth_agent_callback import AuthAgentCallback
+from ...helpers.worktree_repair import create_worktree
 from .args_clone import CloneArgs
 from .result_clone import CloneRepositoryErr
 
@@ -89,7 +90,7 @@ def create_default_worktree(repo: pg.Repository, dest: Path, branch_name: str) -
 
     try:
         ref = repo.lookup_reference(f"refs/heads/{branch_name}")
-        _new_wt = repo.add_worktree(branch_name, str(wt_path), ref)
+        create_worktree(repo, branch_name, wt_path, ref)
     except (pg.GitError, OSError, KeyError, ValueError) as e:
         log.error("Failed to create default worktree; branch=%s, error=%s", branch_name, e)
         return Err(WorktreeCreationErr())

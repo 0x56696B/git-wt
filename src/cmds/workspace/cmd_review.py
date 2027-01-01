@@ -22,6 +22,7 @@ from ...helpers.workspace import (
     slugify,
     verify_link,
 )
+from ...helpers.worktree_repair import guarded, repair_worktree
 from .agents_md import write_task_guide
 from .args import ReviewArgs
 from .cmd_task import pull_branch
@@ -70,7 +71,7 @@ def run_review(args: ReviewArgs) -> Result[Report, WorkspaceErr]:
             pass
 
     row = RepoRow(repo=repo, path=root / "repos" / repo / dash(branch), branch=branch)
-    report = run_rows([row], lambda row: _review_repo(root, folder, row))
+    report = run_rows([row], lambda row: guarded(root / "repos" / repo, lambda: _review_repo(root, folder, row)))
     if report.done:
         write_task_guide(folder, branch, report.done, read_only=True)
 
@@ -119,6 +120,12 @@ def _review_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
         case Ok(False):
             return Err("source branch not on origin")
 
+    match repair_worktree(bare, worktree):
+        case Err(locked):
+            return Err(locked.message)
+        case Ok(repaired):
+            pass
+
     match list_worktrees(bare):
         case Err(_) as err:
             return err
@@ -127,9 +134,6 @@ def _review_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
 
     registered = os.path.realpath(worktree)
     if registered in worktrees:
-        if not worktree.is_dir():
-            return Err(f"{worktree} is a registered worktree, but the folder is missing")
-
         # `feat/x` and `feat-x` share a folder name; never move another branch
         if worktrees[registered] != branch:
             return Err(f"{worktree} is on {worktrees[registered] or 'no branch'}, not {branch}")
@@ -170,4 +174,4 @@ def _review_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
         case Ok(head):
             row.head = head
 
-    return Ok(status)
+    return Ok(Status.REPAIRED if repaired else status)

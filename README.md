@@ -102,7 +102,9 @@ acme/
 - Without a path, repos go into the workspace around the current directory. Outside a workspace, one URL creates `./<repo>`, and several URLs are refused.
 - `task` types are `BUG`, `STORY`, `ISSUE`, `POC`, `RESEARCH` and `CHORE`. Use `00000` when there is no ticket number. The branch starts from the newest default branch.
 - `task` and `review` find the workspace from the current directory upward. `--root <root>` overrides this.
-- `init`, `task` and `review` stop at the first repo that fails and never delete, reset or overwrite your files. Run the same line again to add what is missing.
+- `init`, `task` and `review` stop at the first repo that fails and never delete, reset or overwrite your files in a finished worktree. Run the same line again to add what is missing.
+- A worktree whose checkout never finished, or whose folder is gone, is removed and made again. Edits in that folder are lost. This applies to `init`, `task`, `review`, `add` and `pull`. A worktree locked with `git worktree lock` is left alone, and the command fails.
+- A failed checkout or file copy removes the new worktree. While one run makes a worktree in a repo, a second run for that repo stops.
 
 In the [Oh My Pi](https://github.com/can1357/oh-my-pi) coding agent, the [`/git-wt` plugin](plugins/worktree/README.md) runs `init`, `task` and `review` and asks for missing arguments.
 
@@ -155,7 +157,7 @@ These rules apply when you, an AI coding agent, use `git-wt` for a user.
 
 **Output and exit codes**
 
-`init`, `task` and `review` print one line per repo: status, repo, worktree path, branch, HEAD, then the subject or the failure reason. The status is `created`, `pulled`, `reused`, `failed` or `not started`. There is no JSON output.
+`init`, `task` and `review` print one line per repo: status, repo, worktree path, branch, HEAD, then the subject or the failure reason. The status is `created`, `pulled`, `reused`, `repaired`, `failed` or `not started`. `add` and `pull` print `repaired` when they replaced a half-made worktree. There is no JSON output.
 
 | Code | Meaning |
 |------|---------|
