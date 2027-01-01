@@ -5,7 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "git-wt"
 version = "1.1.0"
-description = "A git-worktree extension to make using worktrees a pain of the past"
+description = "Git worktree manager: bare-repo clones, one directory per branch, multi-repo task folders and PR review, for people and AI coding agents"
+keywords = ["git", "git-worktree", "worktree", "bare-repository", "multi-repo", "cli", "code-review", "ai-agents"]
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
