@@ -34,10 +34,12 @@ from .errors.local_branch_exists_err import LocalBranchExistsErr
 from .errors.no_fast_forward_merge import NoFastForwardMerge
 from .errors.not_bare_repo_err import NotBareRepoErr
 from .errors.remote_branch_not_found_err import RemoteBranchNotFoundErr
+from .errors.repo_busy_err import RepoBusyErr
 from .errors.unmerged_changes_err import UnmergedChangesErr
 from .errors.workspace_err import WorkspaceErr
 from .errors.worktree_already_exists import WorktreeAlreadyExistsErr
 from .errors.worktree_creation_err import WorktreeCreationErr
+from .errors.worktree_locked_err import WorktreeLockedErr
 from .errors.worktree_not_found_err import WorktreeNotFoundErr
 from .errors.worktree_remove_err import WorktreeRemoveErr
 from .exit_codes import ExitCode
@@ -106,6 +108,10 @@ def add(
     log.debug("Repository creation result; result=%s", worktree_creaton_res)
 
     match worktree_creaton_res:
+        case Err(RepoBusyErr() | WorktreeLockedErr() as failure):
+            log.error("%s", failure.message)
+            exit(ExitCode.ERR_WORKTREE)
+
         case Err(NotBareRepoErr()):
             log.error("Cannot find a BARE git repository in the current working directory.")
             exit(ExitCode.ERR_NOT_BARE_REPO)
@@ -131,14 +137,16 @@ def add(
             exit(ExitCode.ERR_CONFIG_READ)
 
         case Err(CopyErr(message=message)):
-            log.error("Worktree created, but copying ignored files failed: %s", message)
+            log.error("Copying ignored files failed, so the new worktree was removed: %s", message)
             exit(ExitCode.ERR_WORKSPACE)
 
         case Err(_):
             log.fatal("Something has gone horribly wrong. Aborting immediately!")
             exit(ExitCode.ERR_GENERAL)
 
-        case Ok(None):
+        case Ok(repaired):
+            if repaired:
+                click.echo("repaired")
             log.info("Successfully created new worktree")
             exit(ExitCode.SUCCESS)
 
@@ -391,6 +399,10 @@ def pull(branch_name: str):
     log.debug("Worktree pull result; result=%s", pull_res)
 
     match pull_res:
+        case Err(RepoBusyErr() | WorktreeLockedErr() as failure):
+            log.error("%s", failure.message)
+            exit(ExitCode.ERR_WORKTREE)
+
         case Err(NotBareRepoErr()):
             log.error("Cannot find a BARE git repository in the current working directory.")
             exit(ExitCode.ERR_NOT_BARE_REPO)
@@ -415,7 +427,9 @@ def pull(branch_name: str):
             log.fatal("Something has gone horribly wrong. Aborting immediately!")
             exit(ExitCode.ERR_GENERAL)
 
-        case Ok(None):
+        case Ok(repaired):
+            if repaired:
+                click.echo("repaired")
             log.info("Successfully pulled branch and created worktree; branch_name=%s", branch_name)
             exit(ExitCode.SUCCESS)
 

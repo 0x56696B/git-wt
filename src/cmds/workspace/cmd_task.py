@@ -3,12 +3,14 @@ import re
 from contextlib import chdir
 from pathlib import Path
 
+import pygit2 as pg
 from result import Err, Ok, Result
 
 from ...errors.copy_err import CopyErr
 from ...errors.fetch_err import FetchErr
 from ...errors.local_branch_exists_err import LocalBranchExistsErr
 from ...errors.remote_branch_not_found_err import RemoteBranchNotFoundErr
+from ...errors.repo_busy_err import RepoBusyErr
 from ...errors.workspace_err import WorkspaceErr
 from ...errors.worktree_already_exists import WorktreeAlreadyExistsErr
 from ...helpers.config_file import get_repo_exclude
@@ -29,6 +31,7 @@ from ...helpers.workspace import (
     validate_slug,
     verify_link,
 )
+from ...helpers.worktree_repair import create_worktree, delete_branch, discard_worktree, guarded, repair_worktree, repo_guards
 from ..add.args_add import AddArgs
 from ..add.cmd_add import add_worktree, copy_ignored_files
 from ..pull.args_pull import PullArgs
@@ -66,19 +69,24 @@ def run_task(args: TaskArgs) -> Result[Report, WorkspaceErr]:
             pass
 
     unique_prefix = None if args.number == _NO_TICKET else f"{task_type}-{args.number}-"
-    match create_folder(root, f"{task_type}-{args.number}-{args.slug}", unique_prefix):
-        case Err(message):
-            return Err(WorkspaceErr.refused(message))
-        case Ok(folder):
-            pass
+    # Before the folder, so that a run that meets a busy repo changes nothing
+    with repo_guards(root / "repos" / repo for repo in repos) as busy:
+        if busy is not None:
+            return Err(WorkspaceErr.refused(RepoBusyErr(busy).message))
 
-    ticket = "" if args.number == _NO_TICKET else f"{args.number}-"
-    branch = f"{_BRANCH_PREFIXES[task_type]}-{ticket}{args.slug}"
+        match create_folder(root, f"{task_type}-{args.number}-{args.slug}", unique_prefix):
+            case Err(message):
+                return Err(WorkspaceErr.refused(message))
+            case Ok(folder):
+                pass
 
-    rows = [RepoRow(repo=repo, path=root / "repos" / repo / branch, branch=branch) for repo in repos]
-    report = run_rows(rows, lambda row: _task_repo(root, folder, row))
-    if report.done:
-        write_task_guide(folder, branch, report.done)
+        ticket = "" if args.number == _NO_TICKET else f"{args.number}-"
+        branch = f"{_BRANCH_PREFIXES[task_type]}-{ticket}{args.slug}"
+
+        rows = [RepoRow(repo=repo, path=root / "repos" / repo / branch, branch=branch) for repo in repos]
+        report = run_rows(rows, lambda row: guarded(root / "repos" / row.repo, lambda: _task_repo(root, folder, row)))
+        if report.done:
+            write_task_guide(folder, branch, report.done)
 
     return Ok(report)
 
@@ -176,18 +184,25 @@ def _task_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
     if default is None:
         return Err(f"cannot read the default branch of {bare}")
 
+    match repair_worktree(bare, worktree):
+        case Err(locked):
+            return Err(locked.message)
+        case Ok(repaired):
+            pass
+
     match list_worktrees(bare):
         case Err(_) as err:
             return err
         case Ok(worktrees):
             pass
+            # The registration that the repair kept has no folder
+            if repaired:
+                worktrees.pop(os.path.realpath(worktree), None)
 
     needs_copy = False
+    had_branch = local_branch_exists(bare, branch)
     registered = os.path.realpath(worktree)
     if registered in worktrees:
-        if not worktree.is_dir():
-            return Err(f"{worktree} is a registered worktree, but the folder is missing")
-
         if worktrees[registered] != branch:
             return Err(f"{worktree} is on {worktrees[registered] or 'no branch'}, not {branch}")
 
@@ -200,6 +215,13 @@ def _task_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
 
     elif other := next((path for path, checked_out in worktrees.items() if checked_out == branch), None):
         return Err(f"branch {branch} is checked out at {other}")
+
+    # The repaired worktree keeps the branch of the broken one
+    elif repaired and had_branch:
+        repo = pg.Repository(str(bare))
+        create_worktree(repo, branch, worktree, repo.lookup_reference(f"refs/heads/{branch}"))
+        status = Status.CREATED
+        needs_copy = True
 
     else:
         match origin_has_branch(bare, branch):
@@ -224,6 +246,12 @@ def _task_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
     if needs_copy:
         match _copy_from_default(bare, default, worktree):
             case Err(_) as err:
+                # Only a worktree of this run is removed
+                if status is not Status.REUSED:
+                    discard_worktree(bare, worktree, keep_entry=repaired)
+                    if not had_branch:
+                        delete_branch(pg.Repository(str(bare)), branch)
+
                 return err
 
     match set_link(link, target):
@@ -236,4 +264,4 @@ def _task_repo(root: Path, folder: Path, row: RepoRow) -> Result[Status, str]:
         case Ok(head):
             row.head = head
 
-    return Ok(status)
+    return Ok(Status.REPAIRED if repaired else status)

@@ -13,11 +13,12 @@ class Status(StrEnum):
     CREATED = "created"
     PULLED = "pulled"
     REUSED = "reused"
+    REPAIRED = "repaired"
     FAILED = "failed"
     NOT_STARTED = "not started"
 
 
-_DONE = (Status.CREATED, Status.PULLED, Status.REUSED)
+_DONE = (Status.CREATED, Status.PULLED, Status.REUSED, Status.REPAIRED)
 _STATUS_WIDTH = max(len(status) for status in Status)
 
 

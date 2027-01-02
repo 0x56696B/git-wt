@@ -14,15 +14,18 @@ from ...errors.derived_branch_does_not_exist import DeriveBranchDoesNotExist
 from ...errors.local_branch_exists_err import LocalBranchExistsErr
 from ...errors.no_fast_forward_merge import NoFastForwardMerge
 from ...errors.not_bare_repo_err import NotBareRepoErr
+from ...errors.repo_busy_err import RepoBusyErr
 from ...errors.worktree_already_exists import WorktreeAlreadyExistsErr
 from ...errors.worktree_creation_err import WorktreeCreationErr
 from ...helpers.config_file import get_repo_exclude
 from ...helpers.find_git import get_git_dir
+from ...helpers.worktree_repair import create_worktree, delete_branch, discard_worktree, repair_worktree, repo_guard
 from .args_add import AddArgs
 from .result_add import AddWorktreeError
 
 
-def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
+def add_worktree(add_args: AddArgs) -> Result[bool, AddWorktreeError]:
+    """Create the worktree of a new branch. Ok(True) when a half-made or missing one was replaced."""
     log = logging.getLogger(__name__)
 
     branch_name: str = add_args.new_branch_name if add_args.should_nest_dirs else add_args.new_branch_name.replace("/", "-")
@@ -45,6 +48,16 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
         )
         return Err(NotBareRepoErr())
 
+    with repo_guard(Path(git_dir)) as free:
+        if not free:
+            return Err(RepoBusyErr(Path(git_dir)))
+
+        return _add_worktree(add_args, git_dir, branch_name)
+
+
+def _add_worktree(add_args: AddArgs, git_dir: str, branch_name: str) -> Result[bool, AddWorktreeError]:
+    log = logging.getLogger(__name__)
+
     derived_branch_exists: Path = Path(git_dir, add_args.derive_from_branch)
     if not derived_branch_exists.exists(follow_symlinks=True):
         log.warning(
@@ -62,18 +75,12 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
     # Technically shouldn't be hittable, as get_git_dir checks for that
     if not bare_repo.is_bare:
         log.warning(
-            "This isn't a bare git repository; should_nest_dirs=%s, branch_path=%s, current_path=%s",
+            "This isn't a bare git repository; should_nest_dirs=%s, branch_path=%s, git_dir=%s",
             add_args.should_nest_dirs,
             branch_name,
-            current_path,
+            git_dir,
         )
         return Err(NotBareRepoErr())
-
-    # A new branch with the same name would fail later; a branch without a worktree cannot be reused
-    existing_branch = bare_repo.branches.local.get(branch_name)
-    if existing_branch is not None and not existing_branch.is_checked_out():
-        log.warning("Branch exists without a worktree; branch=%s", branch_name)
-        return Err(LocalBranchExistsErr(branch_name))
 
     # Read before the worktree exists, so a broken config changes nothing
     exclude = add_args.exclude
@@ -83,6 +90,19 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
                 return err
             case Ok(configured):
                 exclude = configured
+
+    wt_path = Path(git_dir, branch_name).absolute()
+    match repair_worktree(Path(git_dir), wt_path):
+        case Err(_) as err:
+            return err
+        case Ok(repaired):
+            pass
+
+    # A new branch with the same name would fail later; only a repair reuses a branch without a worktree
+    existing_branch = bare_repo.branches.local.get(branch_name)
+    if existing_branch is not None and not repaired and not existing_branch.is_checked_out():
+        log.warning("Branch exists without a worktree; branch=%s", branch_name)
+        return Err(LocalBranchExistsErr(branch_name))
 
     # TODO: Check if this fetches main branch, if configured
     # remote = repo.remotes["origin"]
@@ -118,9 +138,6 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
         # True merge required — pygit2 can do it but you'd need to handle conflicts
         return Err(NoFastForwardMerge())
 
-    new_worktree: pg.Worktree | None = None
-    wt_path = Path(git_dir, branch_name).absolute()
-
     log.debug(
         "Preparing to create worktree; worktree_path=%s, worktree_name=%s, repository=%s",
         wt_path,
@@ -129,23 +146,7 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
     )
 
     try:
-        new_worktree = bare_repo.add_worktree(branch_name, wt_path)
-
-        log.info(
-            "Successfully created a worktree; worktree_name=%s, branch_name=%s",
-            new_worktree.name,
-            branch_name,
-        )
-
-    except OSError:
-        log.error(
-            "Worktree opening failed; worktree_path=%s, worktree_name=%s, repository=%s",
-            wt_path,
-            branch_name,
-            bare_repo,
-        )
-
-        return Err(WorktreeCreationErr())
+        create_worktree(bare_repo, branch_name, wt_path, existing_branch if repaired else None)
 
     except pg.AlreadyExistsError:
         log.error(
@@ -157,11 +158,30 @@ def add_worktree(add_args: AddArgs) -> Result[None, AddWorktreeError]:
 
         return Err(WorktreeAlreadyExistsErr())
 
-    assert new_worktree is not None, "The new worktree must be created. Something wasn not handled correctly"
-    assert new_worktree.name == branch_name, "Worktree name must equal to the branch name provided"
-    assert new_worktree.path == str(wt_path), "The path of the worktree must be the same as the given path for worktree creation"
+    except (OSError, pg.GitError) as e:
+        log.error(
+            "Worktree opening failed; worktree_path=%s, worktree_name=%s, repository=%s, error=%s",
+            wt_path,
+            branch_name,
+            bare_repo,
+            e,
+        )
+        if existing_branch is None:
+            delete_branch(bare_repo, branch_name)
 
-    return copy_ignored_files(Path(git_dir, add_args.derive_from_branch), Path(new_worktree.path), exclude)
+        return Err(WorktreeCreationErr())
+
+    log.info("Successfully created a worktree; worktree_name=%s, branch_name=%s", branch_name, branch_name)
+
+    match copy_ignored_files(Path(git_dir, add_args.derive_from_branch), wt_path, exclude):
+        case Err(_) as err:
+            discard_worktree(Path(git_dir), wt_path, keep_entry=repaired)
+            if existing_branch is None:
+                delete_branch(bare_repo, branch_name)
+
+            return err
+
+    return Ok(repaired)
 
 
 def copy_ignored_files(source: Path, target: Path, exclude: list[str]) -> Result[None, CopyErr]:

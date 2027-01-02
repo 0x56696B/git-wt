@@ -212,29 +212,24 @@ def test_real_folder_at_the_link_path_is_not_replaced(workspace) -> None:
     assert (root / FOLDER / "api" / "mine.txt").read_text() == "keep"
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
-def test_failed_copy_fails_the_repo_and_a_rerun_finishes_it(workspace) -> None:
+def test_rerun_after_a_stop_during_the_copy_adds_only_the_missing_files(workspace) -> None:
     root, _ = workspace
     cache = root / "main" / "api" / "cache"
     cache.mkdir()
-    (cache / "readable").write_text("one\n")
-    (cache / "locked").write_text("two\n")
-    (cache / "locked").chmod(0)
+    (cache / "first").write_text("one\n")
+    (cache / "second").write_text("two\n")
+    _task(root, "api")
 
-    report = _task(root, "api")
-
-    assert _statuses(report) == {"api": Status.FAILED}
-    assert "copying ignored files failed" in report.rows[0].reason
-    assert not (root / FOLDER / "api").exists()
-
+    # The link is made last, so a run stopped while it copied leaves none
+    (root / FOLDER / "api").unlink()
     copied = root / "repos" / "api" / BRANCH / "cache"
-    (copied / "readable").write_text("edited\n")  # the rerun must not overwrite it
-    (cache / "locked").chmod(0o644)
+    (copied / "second").unlink()
+    (copied / "first").write_text("edited\n")  # the rerun must not overwrite it
     report = _task(root, "api")
 
     assert _statuses(report) == {"api": Status.REUSED}
-    assert (copied / "locked").read_text() == "two\n"
-    assert (copied / "readable").read_text() == "edited\n"
+    assert (copied / "second").read_text() == "two\n"
+    assert (copied / "first").read_text() == "edited\n"
 
 
 class TestTaskCommand:

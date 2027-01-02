@@ -22,6 +22,7 @@ from ...helpers.workspace import (
     set_link,
     verify_link,
 )
+from ...helpers.worktree_repair import guarded, repair_worktree
 from ..clone.args_clone import CloneArgs
 from ..clone.cmd_clone import clone_repository, create_default_worktree
 from .agents_md import write_workspace_guide
@@ -129,6 +130,14 @@ def _clone(url: str, dest: Path) -> Result[None, str]:
 def _init_repo(root: Path, url: str, row: RepoRow) -> Result[Status, str]:
     """Clone the repo, or add only the missing default worktree and main/ link."""
     bare = root / "repos" / row.repo
+    # The folder must exist before a clone, so that the lock is held while the clone runs
+    if not bare.is_symlink() and not bare.exists():
+        bare.mkdir(parents=True)
+
+    return guarded(bare, lambda: _init_bare(root, url, row, bare))
+
+
+def _init_bare(root: Path, url: str, row: RepoRow, bare: Path) -> Result[Status, str]:
     created = False
 
     # An empty folder is a failed clone and counts as absent
@@ -154,11 +163,21 @@ def _init_repo(root: Path, url: str, row: RepoRow) -> Result[Status, str]:
     worktree = bare / default
     row.path, row.branch = worktree, default
 
+    # Repair before anything reads the worktree
+    match repair_worktree(bare, worktree):
+        case Err(locked):
+            return Err(locked.message)
+        case Ok(repaired):
+            pass
+
     match list_worktrees(bare):
         case Err(_) as err:
             return err
         case Ok(worktrees):
             pass
+            # The registration that the repair kept has no folder
+            if repaired:
+                worktrees.pop(os.path.realpath(worktree), None)
 
     if os.path.realpath(worktree) not in worktrees:
         if os.path.lexists(worktree):
@@ -169,9 +188,6 @@ def _init_repo(root: Path, url: str, row: RepoRow) -> Result[Status, str]:
                 return Err(f"cannot create the default worktree {worktree}")
 
         created = True
-
-    elif not worktree.is_dir():
-        return Err(f"{worktree} is a registered worktree, but the folder is missing")
 
     link = root / "main" / row.repo
     target = f"../repos/{row.repo}/{default}"
@@ -186,5 +202,8 @@ def _init_repo(root: Path, url: str, row: RepoRow) -> Result[Status, str]:
             return err
         case Ok(head):
             row.head = head
+
+    if repaired:
+        return Ok(Status.REPAIRED)
 
     return Ok(Status.CREATED if created else Status.REUSED)
